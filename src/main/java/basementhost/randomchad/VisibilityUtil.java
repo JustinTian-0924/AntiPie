@@ -249,7 +249,7 @@ public final class VisibilityUtil {
         // Do not let a visible storage block next to another storage block make
         // all neighboring storage look hidden. This is useful in shop/storage
         // rooms with many chests/barrels close together.
-        if (config.looseLosIgnoreMaskMaterialsAsBlockers() && config.maskMaterials().contains(type)) {
+        if (config.looseLosIgnoreMaskMaterialsAsBlockers() && config.isMaskTarget(type)) {
             return false;
         }
 

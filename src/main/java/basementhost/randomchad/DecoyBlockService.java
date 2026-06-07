@@ -183,7 +183,7 @@ public final class DecoyBlockService implements Listener {
 
         Material real = block.getType();
         if (real.isAir()) return false;
-        if (config.obfuscationAvoidRealMaskMaterials() && config.maskMaterials().contains(real)) return false;
+        if (config.obfuscationAvoidRealMaskMaterials() && config.isMaskTarget(real)) return false;
 
         if (config.obfuscationRequireSolidRealBlock() && !isSolidCoverBlock(block)) return false;
 

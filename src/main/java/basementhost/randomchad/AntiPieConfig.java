@@ -2,6 +2,7 @@ package basementhost.randomchad;
 
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.block.Block;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.EntityType;
 import org.bukkit.plugin.Plugin;
@@ -42,7 +43,13 @@ public final class AntiPieConfig {
     private Set<String> includedWorlds;
     private Set<String> excludedWorlds;
     private Set<Material> maskMaterials;
-    private Map<Material, Material> placeholders;
+    private Set<Material> nonTileMaskMaterials;
+    private boolean scanNonTileBlocks;
+    private double nonTileScanRadius;
+    private int nonTileVerticalRadius;
+    private int nonTileMaxBlocksPerScan;
+    private PlaceholderProfile defaultPlaceholderProfile;
+    private Map<String, PlaceholderProfile> worldPlaceholderProfiles;
     private Set<EntityType> suppressTypes;
 
     private boolean obfuscationEnabled;
@@ -100,22 +107,15 @@ public final class AntiPieConfig {
         includedWorlds = new HashSet<>(c.getStringList("worlds.include"));
         excludedWorlds = new HashSet<>(c.getStringList("worlds.exclude"));
 
-        maskMaterials = new HashSet<>();
-        for (String name : c.getStringList("block-entities.mask-materials")) {
-            Material m = Material.matchMaterial(name);
-            if (m != null) maskMaterials.add(m);
-            else plugin.getLogger().warning("Unknown material in block-entities.mask-materials: " + name);
-        }
+        maskMaterials = parseMaterialSet("block-entities.mask-materials", false);
 
-        placeholders = new EnumMap<>(Material.class);
-        ConfigurationSection sec = c.getConfigurationSection("block-entities.placeholders");
-        if (sec != null) {
-            for (String key : sec.getKeys(false)) {
-                Material from = Material.matchMaterial(key);
-                Material to = Material.matchMaterial(sec.getString(key, "STONE"));
-                if (from != null && to != null) placeholders.put(from, to);
-            }
-        }
+        scanNonTileBlocks = c.getBoolean("block-entities.scan-non-tile-blocks", true);
+        nonTileMaskMaterials = parseMaterialSet("block-entities.non-tile-mask-materials", false);
+        nonTileScanRadius = Math.min(maxDistance, Math.max(0.0D, c.getDouble("block-entities.non-tile-scan-radius", 48.0D)));
+        nonTileVerticalRadius = Math.max(1, c.getInt("block-entities.non-tile-vertical-radius", 32));
+        nonTileMaxBlocksPerScan = Math.max(0, c.getInt("block-entities.non-tile-max-blocks-per-scan", 4096));
+
+        parsePlaceholderProfiles(c.getConfigurationSection("block-entities.placeholders"));
 
         suppressTypes = new HashSet<>();
         for (String name : c.getStringList("entities.suppress-types")) {
@@ -151,23 +151,150 @@ public final class AntiPieConfig {
 
         obfuscationFakeMaterials = new ArrayList<>();
         for (String name : c.getStringList("obfuscation.fake-materials")) {
-            Material material = Material.matchMaterial(name);
-            if (material == null) {
-                plugin.getLogger().warning("Unknown material in obfuscation.fake-materials: " + name);
-                continue;
-            }
-            if (!material.isBlock()) {
-                plugin.getLogger().warning("Non-block material in obfuscation.fake-materials: " + name);
-                continue;
-            }
-            obfuscationFakeMaterials.add(material);
+            Material material = parseMaterial(name, "obfuscation.fake-materials", false);
+            if (material != null) obfuscationFakeMaterials.add(material);
         }
+    }
+
+    private Set<Material> parseMaterialSet(String path, boolean allowAir) {
+        Set<Material> materials = new HashSet<>();
+        for (String name : plugin.getConfig().getStringList(path)) {
+            Material material = parseMaterial(name, path, allowAir);
+            if (material != null) materials.add(material);
+        }
+        return materials;
+    }
+
+    private Material parseMaterial(String name, String path, boolean allowAir) {
+        if (name == null || name.isBlank()) return null;
+        Material material = Material.matchMaterial(name);
+        if (material == null) {
+            plugin.getLogger().warning("Unknown material in " + path + ": " + name);
+            return null;
+        }
+        if (!allowAir && material.isAir()) {
+            plugin.getLogger().warning("Air material cannot be used in " + path + ": " + name);
+            return null;
+        }
+        if (!allowAir && !material.isBlock()) {
+            plugin.getLogger().warning("Non-block material in " + path + ": " + name);
+            return null;
+        }
+        if (allowAir && !material.isAir() && !material.isBlock()) {
+            plugin.getLogger().warning("Non-block material in " + path + ": " + name);
+            return null;
+        }
+        return material;
+    }
+
+    private void parsePlaceholderProfiles(ConfigurationSection sec) {
+        defaultPlaceholderProfile = new PlaceholderProfile(Material.STONE, Collections.emptyList(), Collections.emptyMap());
+        worldPlaceholderProfiles = new HashMap<>();
+        if (sec == null) return;
+
+        boolean nestedFormat = sec.isConfigurationSection("default") || sec.isConfigurationSection("worlds");
+        if (!nestedFormat) {
+            // Backward compatibility for the old flat format:
+            // placeholders:
+            //   CHEST: STONE
+            Map<Material, Material> overrides = parseOverrideMap(sec, "block-entities.placeholders");
+            defaultPlaceholderProfile = new PlaceholderProfile(Material.STONE, Collections.emptyList(), overrides);
+            return;
+        }
+
+        defaultPlaceholderProfile = parsePlaceholderProfile(
+                sec.getConfigurationSection("default"),
+                "block-entities.placeholders.default",
+                Material.STONE
+        );
+
+        ConfigurationSection worlds = sec.getConfigurationSection("worlds");
+        if (worlds != null) {
+            for (String worldName : worlds.getKeys(false)) {
+                ConfigurationSection worldSec = worlds.getConfigurationSection(worldName);
+                if (worldSec == null) continue;
+                worldPlaceholderProfiles.put(worldName, parsePlaceholderProfile(
+                        worldSec,
+                        "block-entities.placeholders.worlds." + worldName,
+                        defaultPlaceholderProfile.fallback()
+                ));
+            }
+        }
+    }
+
+    private PlaceholderProfile parsePlaceholderProfile(ConfigurationSection sec, String path, Material fallbackDefault) {
+        if (sec == null) return new PlaceholderProfile(fallbackDefault, Collections.emptyList(), Collections.emptyMap());
+
+        Material fallback = fallbackDefault;
+        String fallbackName = sec.getString("fallback");
+        if (fallbackName != null) {
+            Material parsed = parseMaterial(fallbackName, path + ".fallback", true);
+            if (parsed != null) fallback = parsed;
+        }
+
+        List<Material> pool = new ArrayList<>();
+        for (String name : sec.getStringList("pool")) {
+            Material material = parseMaterial(name, path + ".pool", true);
+            if (material != null) pool.add(material);
+        }
+
+        Map<Material, Material> overrides = parseOverrideMap(sec.getConfigurationSection("overrides"), path + ".overrides");
+        return new PlaceholderProfile(fallback, pool, overrides);
+    }
+
+    private Map<Material, Material> parseOverrideMap(ConfigurationSection sec, String path) {
+        Map<Material, Material> result = new EnumMap<>(Material.class);
+        if (sec == null) return result;
+
+        for (String key : sec.getKeys(false)) {
+            if (sec.isConfigurationSection(key)) continue;
+            Material from = parseMaterial(key, path, false);
+            Material to = parseMaterial(sec.getString(key, "STONE"), path + "." + key, true);
+            if (from != null && to != null) result.put(from, to);
+        }
+        return result;
     }
 
     public boolean worldAllowed(World world) {
         String name = world.getName();
         if (!includedWorlds.isEmpty() && !includedWorlds.contains(name)) return false;
         return !excludedWorlds.contains(name);
+    }
+
+    public boolean isMaskTarget(Material material) {
+        return maskMaterials.contains(material) || nonTileMaskMaterials.contains(material);
+    }
+
+    public Material placeholderFor(Block block, Material original) {
+        PlaceholderProfile profile = defaultPlaceholderProfile;
+        if (block != null && block.getWorld() != null) {
+            profile = worldPlaceholderProfiles.getOrDefault(block.getWorld().getName(), defaultPlaceholderProfile);
+        }
+
+        Material override = profile.overrides().get(original);
+        if (override != null) return override;
+
+        if (!profile.pool().isEmpty()) {
+            int index = Math.floorMod(hashPlaceholder(block, original), profile.pool().size());
+            return profile.pool().get(index);
+        }
+
+        return profile.fallback();
+    }
+
+    public Material placeholderFor(Material original) {
+        return placeholderFor(null, original);
+    }
+
+    private int hashPlaceholder(Block block, Material original) {
+        int result = original == null ? 0 : original.ordinal();
+        if (block != null) {
+            result = 31 * result + block.getX();
+            result = 31 * result + block.getY();
+            result = 31 * result + block.getZ();
+            result = 31 * result + block.getWorld().getUID().hashCode();
+        }
+        return result;
     }
 
     public boolean enabled() { return enabled; }
@@ -200,7 +327,11 @@ public final class AntiPieConfig {
     public double maxDistance() { return maxDistance; }
     public String bypassPermission() { return bypassPermission; }
     public Set<Material> maskMaterials() { return maskMaterials; }
-    public Material placeholderFor(Material original) { return placeholders.getOrDefault(original, Material.STONE); }
+    public Set<Material> nonTileMaskMaterials() { return nonTileMaskMaterials; }
+    public boolean scanNonTileBlocks() { return scanNonTileBlocks; }
+    public double nonTileScanRadius() { return nonTileScanRadius; }
+    public int nonTileVerticalRadius() { return nonTileVerticalRadius; }
+    public int nonTileMaxBlocksPerScan() { return nonTileMaxBlocksPerScan; }
     public Set<EntityType> suppressTypes() { return suppressTypes; }
 
     public boolean obfuscationEnabled() { return obfuscationEnabled; }
@@ -218,4 +349,6 @@ public final class AntiPieConfig {
     public boolean obfuscationAvoidRealMaskMaterials() { return obfuscationAvoidRealMaskMaterials; }
     public boolean obfuscationRemoveWhenVisible() { return obfuscationRemoveWhenVisible; }
     public List<Material> obfuscationFakeMaterials() { return obfuscationFakeMaterials; }
+
+    private record PlaceholderProfile(Material fallback, List<Material> pool, Map<Material, Material> overrides) {}
 }

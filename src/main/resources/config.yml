@@ -23,17 +23,17 @@ visibility:
   # Skip block scans unless the player moved or turned enough. This is important
   # in storage rooms where standing still would otherwise keep rechecking LOS.
   movement-rescan-distance: 0.75
-  rotation-rescan-degrees: 10.0
+  rotation-rescan-degrees: 15.0
 
   # Safety rescan even if the player is standing still. Prevents stale states
   # after nearby block/entity changes. 40 ticks = 2 seconds.
-  force-rescan-interval-ticks: 100
+  force-rescan-interval-ticks: 200
 
   # Anything this close is always revealed, even without line of sight.
   close-reveal-radius: 8.0
 
   # Maximum range AntiPie checks around each player.
-  max-distance: 192.0
+  max-distance: 224.0
 
   # true = reveal when player has line of sight, plus close reveal radius.
   # false = reveal only based on close reveal radius.
@@ -98,7 +98,7 @@ obfuscation:
 
   # Separate low-frequency scan. It is processed through the same round-robin
   # player budget, so it should not create large spikes.
-  scan-interval-ticks: 60
+  scan-interval-ticks: 120
 
   # Keep a moderate amount of fake blocks per player. More decoys = stronger noise
   # but more block-change packets and more maintenance work.
@@ -119,7 +119,7 @@ obfuscation:
 
   # Vertical search range relative to the player's current Y.
   min-y-offset: -56
-  max-y-offset: 56
+  max-y-offset: 80
 
   # Safer default: place fake blocks over existing solid, occluding server blocks
   # only. This avoids fake containers appearing in open air if visibility checks
@@ -142,43 +142,94 @@ obfuscation:
     - BARREL
     - ENDER_CHEST
     - HOPPER
+    - DISPENSER
+    - DROPPER
     - FURNACE
     - BLAST_FURNACE
     - SMOKER
     - SPAWNER
+    - TRIAL_SPAWNER
+    - VAULT
     - BREWING_STAND
     - ENCHANTING_TABLE
     - SHULKER_BOX
     - CRAFTER
+    - COPPER_CHEST
+    - EXPOSED_COPPER_CHEST
+    - WEATHERED_COPPER_CHEST
+    - OXIDIZED_COPPER_CHEST
+    - WAXED_COPPER_CHEST
+    - WAXED_EXPOSED_COPPER_CHEST
+    - WAXED_WEATHERED_COPPER_CHEST
+    - WAXED_OXIDIZED_COPPER_CHEST
+    - RAIL
+    - POWERED_RAIL
+    - DETECTOR_RAIL
+    - ACTIVATOR_RAIL
+    - REDSTONE_WIRE
+    - REPEATER
+    - COMPARATOR
+    - OBSERVER
 
 block-entities:
   enabled: true
   remask-when-leaving: true
+
+  # These are real BlockEntity / TileEntity-style blocks. They are cheap to find
+  # because Bukkit exposes them through Chunk#getTileEntities(false).
   mask-materials:
+    # Common containers / storage
     - CHEST
     - TRAPPED_CHEST
     - BARREL
     - ENDER_CHEST
     - HOPPER
+    - DISPENSER
+    - DROPPER
+
+    # Copper Age / 26.1.2 copper chest variants
+    - COPPER_CHEST
+    - EXPOSED_COPPER_CHEST
+    - WEATHERED_COPPER_CHEST
+    - OXIDIZED_COPPER_CHEST
+    - WAXED_COPPER_CHEST
+    - WAXED_EXPOSED_COPPER_CHEST
+    - WAXED_WEATHERED_COPPER_CHEST
+    - WAXED_OXIDIZED_COPPER_CHEST
+
+    # Processing / utility blocks
     - FURNACE
     - BLAST_FURNACE
     - SMOKER
-    - LECTERN
-    - SPAWNER
-    - JUKEBOX
+    - CRAFTER
     - BREWING_STAND
-    - CAMPFIRE
-    - SOUL_CAMPFIRE
-    - BEE_NEST
-    - BEEHIVE
+    - LECTERN
+    - JUKEBOX
+    - ENCHANTING_TABLE
+    - BELL
     - COMPOSTER
     - CARTOGRAPHY_TABLE
     - SMITHING_TABLE
     - STONECUTTER
-    - ENCHANTING_TABLE
-    - BELL
+    - CAMPFIRE
+    - SOUL_CAMPFIRE
+    - DECORATED_POT
+    # Important naturally generated / loot / mob blocks
+    - SPAWNER
+    - TRIAL_SPAWNER
+    - VAULT
+    - BEE_NEST
+    - BEEHIVE
+
+    # Item-holding bookshelf. Plain BOOKSHELF is not a BlockEntity, so it is
+    # handled below as a non-tile mask material if you really want it hidden.
     - CHISELED_BOOKSHELF
-    - CRAFTER
+
+    # Current Paper 26.1.2 Material docs do not expose a SHELF material.
+    # Leave it commented unless your server build/plugin API actually has it.
+    # - SHELF
+
+    # Shulker boxes
     - SHULKER_BOX
     - WHITE_SHULKER_BOX
     - LIGHT_GRAY_SHULKER_BOX
@@ -196,31 +247,155 @@ block-entities:
     - PURPLE_SHULKER_BOX
     - MAGENTA_SHULKER_BOX
     - PINK_SHULKER_BOX
+
+  # Non-tile functional blocks are not returned by Chunk#getTileEntities(false),
+  # but they still appear in client chunk data and may be useful for PieChart /
+  # ESP targeting. AntiPie now scans them with a strict per-scan block budget.
+  scan-non-tile-blocks: true
+  non-tile-scan-radius: 192.0
+  non-tile-vertical-radius: 96
+  non-tile-max-blocks-per-scan: 16384
+  non-tile-mask-materials:
+    # Rails / minecart infrastructure
+    - RAIL
+    - POWERED_RAIL
+    - DETECTOR_RAIL
+    - ACTIVATOR_RAIL
+
+    # Redstone logic / farm infrastructure
+    - REDSTONE_WIRE
+    - REPEATER
+    - COMPARATOR
+    - REDSTONE_TORCH
+    - REDSTONE_WALL_TORCH
+    - OBSERVER
+    - PISTON
+    - STICKY_PISTON
+    - DAYLIGHT_DETECTOR
+    - SCULK_SENSOR
+    - CALIBRATED_SCULK_SENSOR
+    - TARGET
+    - TRIPWIRE
+    - TRIPWIRE_HOOK
+    - LEVER
+    - STONE_BUTTON
+    - OAK_BUTTON
+    - SPRUCE_BUTTON
+    - BIRCH_BUTTON
+    - JUNGLE_BUTTON
+    - ACACIA_BUTTON
+    - DARK_OAK_BUTTON
+    - MANGROVE_BUTTON
+    - CHERRY_BUTTON
+    - BAMBOO_BUTTON
+    - CRIMSON_BUTTON
+    - WARPED_BUTTON
+    - COPPER_BULB
+    - EXPOSED_COPPER_BULB
+    - WEATHERED_COPPER_BULB
+    - OXIDIZED_COPPER_BULB
+    - WAXED_COPPER_BULB
+    - WAXED_EXPOSED_COPPER_BULB
+    - WAXED_WEATHERED_COPPER_BULB
+    - WAXED_OXIDIZED_COPPER_BULB
+
+
+    # Non-tile utility/workstation blocks that can expose hidden bases or shops
+    - CRAFTING_TABLE
+    - CARTOGRAPHY_TABLE
+    - SMITHING_TABLE
+    - STONECUTTER
+    - FLETCHING_TABLE
+    - LOOM
+    - GRINDSTONE
+    - COMPOSTER
+    - ENCHANTING_TABLE
+    - ANVIL
+    - CHIPPED_ANVIL
+    - DAMAGED_ANVIL
+
+    # Optional: static bookshelf can reveal player-made libraries/rooms, but it
+    # can also create false positives in naturally generated structures.
+    # - BOOKSHELF
+
+  # World-aware placeholders. Overrides are used first. If no override exists,
+  # a deterministic material from the world's pool is selected by block position.
+  # This avoids every hidden block becoming the same suspicious material.
   placeholders:
-    CHEST: CRAFTING_TABLE
-    TRAPPED_CHEST: CRAFTING_TABLE
-    BARREL: OAK_PLANKS
-    ENDER_CHEST: OBSIDIAN
-    HOPPER: POLISHED_ANDESITE
-    FURNACE: STONE
-    BLAST_FURNACE: STONE
-    SMOKER: STONE
-    LECTERN: OAK_PLANKS
-    SPAWNER: DEEPSLATE
-    JUKEBOX: OAK_PLANKS
-    BREWING_STAND: COBBLESTONE
-    CAMPFIRE: COBBLESTONE
-    SOUL_CAMPFIRE: COBBLESTONE
-    BEE_NEST: OAK_PLANKS
-    BEEHIVE: OAK_PLANKS
-    COMPOSTER: OAK_PLANKS
-    CARTOGRAPHY_TABLE: OAK_PLANKS
-    SMITHING_TABLE: OAK_PLANKS
-    STONECUTTER: STONE
-    ENCHANTING_TABLE: OBSIDIAN
-    BELL: GOLD_BLOCK
-    CHISELED_BOOKSHELF: BOOKSHELF
-    CRAFTER: CRAFTING_TABLE
+    default:
+      fallback: STONE
+      pool:
+        - AIR
+        - STONE
+        - COBBLESTONE
+        - DEEPSLATE
+        - TUFF
+        - ANDESITE
+        - DIORITE
+        - GRANITE
+        - COAL_ORE
+        - COPPER_ORE
+        - IRON_ORE
+        - DEEPSLATE_COAL_ORE
+        - DEEPSLATE_COPPER_ORE
+        - DEEPSLATE_IRON_ORE
+      overrides:
+        ENDER_CHEST: OBSIDIAN
+        SPAWNER: COBBLESTONE
+        TRIAL_SPAWNER: TUFF_BRICKS
+        VAULT: TUFF_BRICKS
+        BEE_NEST: OAK_LOG
+        BEEHIVE: OAK_PLANKS
+
+    worlds:
+      world:
+        fallback: STONE
+        pool:
+          - AIR
+          - STONE
+          - COBBLESTONE
+          - TUFF
+          - ANDESITE
+          - DIORITE
+          - GRANITE
+          - COAL_ORE
+          - COPPER_ORE
+          - IRON_ORE
+          - GOLD_ORE
+          - DEEPSLATE
+          - DEEPSLATE_COAL_ORE
+          - DEEPSLATE_COPPER_ORE
+          - DEEPSLATE_IRON_ORE
+          - DEEPSLATE_GOLD_ORE
+        overrides:
+          # ENDER_CHEST: OBSIDIAN
+          SPAWNER: STONE
+          # TRIAL_SPAWNER: TUFF_BRICKS
+          # VAULT: TUFF_BRICKS
+
+      world_nether:
+        fallback: NETHERRACK
+        pool:
+          - AIR
+          - NETHERRACK
+          - BLACKSTONE
+          - BASALT
+          - SOUL_SOIL
+          - SOUL_SAND
+          - NETHER_QUARTZ_ORE
+          - NETHER_GOLD_ORE
+        overrides:
+          # ENDER_CHEST: OBSIDIAN
+          SPAWNER: STONE
+      world_the_end:
+        fallback: END_STONE
+        pool:
+          - AIR
+          - END_STONE
+          # - OBSIDIAN
+        overrides:
+          # ENDER_CHEST: OBSIDIAN
+          SPAWNER: STONE
 
 entities:
   enabled: true

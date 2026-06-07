@@ -15,17 +15,18 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.Plugin;
 
-import java.util.Collections;
 import java.util.HashSet;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class BlockEntityMaskService implements Listener {
     private final Plugin plugin;
     private final AntiPieConfig config;
     private final Map<UUID, Set<BlockKey>> maskedByPlayer = new ConcurrentHashMap<>();
+    private final Map<UUID, ExtraBlockScanCursor> extraBlockCursors = new ConcurrentHashMap<>();
 
     public BlockEntityMaskService(Plugin plugin, AntiPieConfig config) {
         this.plugin = plugin;
@@ -47,30 +48,24 @@ public final class BlockEntityMaskService implements Listener {
             return;
         }
 
-        Set<BlockKey> seenThisScan = new HashSet<>();
         int chunkRadius = Math.max(1, (int) Math.ceil(config.maxDistance() / 16.0));
         int centerX = player.getLocation().getBlockX() >> 4;
         int centerZ = player.getLocation().getBlockZ() >> 4;
 
         for (int dx = -chunkRadius; dx <= chunkRadius; dx++) {
             for (int dz = -chunkRadius; dz <= chunkRadius; dz++) {
-                scanChunk(player, centerX + dx, centerZ + dz, seenThisScan);
+                scanChunk(player, centerX + dx, centerZ + dz);
             }
         }
 
+        scanNonTileBlocks(player);
+
         if (config.remaskWhenLeaving()) {
-            Set<BlockKey> masked = maskedByPlayer.getOrDefault(player.getUniqueId(), Collections.emptySet());
-            for (BlockKey key : new HashSet<>(masked)) {
-                if (!seenThisScan.contains(key)) revealByKey(player, key);
-            }
+            pruneMasked(player);
         }
     }
 
     public void scanChunk(Player player, int chunkX, int chunkZ) {
-        scanChunk(player, chunkX, chunkZ, null);
-    }
-
-    private void scanChunk(Player player, int chunkX, int chunkZ, Set<BlockKey> seenThisScan) {
         if (!shouldAffect(player)) return;
         World world = player.getWorld();
         if (!world.isChunkLoaded(chunkX, chunkZ)) return;
@@ -83,11 +78,98 @@ public final class BlockEntityMaskService implements Listener {
             if (block.getLocation().distance(player.getLocation()) > config.maxDistance()) continue;
 
             BlockKey key = BlockKey.of(block);
-            if (seenThisScan != null) seenThisScan.add(key);
-
             if (shouldMask(player, block)) {
                 mask(player, block, key, original);
             } else {
+                reveal(player, block, key);
+            }
+        }
+    }
+
+    private void scanNonTileBlocks(Player player) {
+        if (!config.scanNonTileBlocks()) return;
+        if (config.nonTileMaskMaterials().isEmpty()) return;
+        if (config.nonTileMaxBlocksPerScan() <= 0) return;
+
+        World world = player.getWorld();
+        Location origin = player.getLocation();
+        int radius = Math.max(1, (int) Math.ceil(config.nonTileScanRadius()));
+        int yRadius = Math.max(1, config.nonTileVerticalRadius());
+        int minY = Math.max(world.getMinHeight(), origin.getBlockY() - yRadius);
+        int maxY = Math.min(world.getMaxHeight() - 1, origin.getBlockY() + yRadius);
+        int width = radius * 2 + 1;
+        int height = Math.max(1, maxY - minY + 1);
+        int total = width * width * height;
+        if (total <= 0) return;
+
+        ExtraBlockScanCursor cursor = extraBlockCursors.computeIfAbsent(player.getUniqueId(), ignored -> new ExtraBlockScanCursor());
+        if (!cursor.matches(world.getUID(), radius, minY, maxY)) {
+            cursor.reset(world.getUID(), radius, minY, maxY);
+        }
+
+        int budget = Math.min(config.nonTileMaxBlocksPerScan(), total);
+        int scanned = 0;
+        int attempts = 0;
+        int maxAttempts = Math.min(total, Math.max(budget * 4, budget));
+
+        while (scanned < budget && attempts < maxAttempts) {
+            int index = cursor.next(total);
+            attempts++;
+
+            int yIndex = index % height;
+            int horizontal = index / height;
+            int xOffset = (horizontal % width) - radius;
+            int zOffset = (horizontal / width) - radius;
+
+            int x = origin.getBlockX() + xOffset;
+            int y = minY + yIndex;
+            int z = origin.getBlockZ() + zOffset;
+
+            if ((xOffset * xOffset) + (zOffset * zOffset) > radius * radius) continue;
+            if (!world.isChunkLoaded(x >> 4, z >> 4)) continue;
+
+            scanned++;
+            Block block = world.getBlockAt(x, y, z);
+            Material original = block.getType();
+            if (!config.nonTileMaskMaterials().contains(original)) continue;
+            if (block.getLocation().distance(origin) > config.maxDistance()) continue;
+
+            BlockKey key = BlockKey.of(block);
+            if (shouldMask(player, block)) {
+                mask(player, block, key, original);
+            } else {
+                reveal(player, block, key);
+            }
+        }
+    }
+
+    private void pruneMasked(Player player) {
+        Set<BlockKey> masked = maskedByPlayer.get(player.getUniqueId());
+        if (masked == null || masked.isEmpty()) return;
+
+        World world = player.getWorld();
+        UUID worldId = world.getUID();
+        Location playerLocation = player.getLocation();
+
+        for (BlockKey key : new HashSet<>(masked)) {
+            if (!worldId.equals(key.worldId())) {
+                masked.remove(key);
+                continue;
+            }
+
+            Block block = key.toLocation(world).getBlock();
+            double distance = block.getLocation().distance(playerLocation);
+            if (distance > config.maxDistance() + 4.0D) {
+                reveal(player, block, key);
+                continue;
+            }
+
+            if (!config.isMaskTarget(block.getType())) {
+                reveal(player, block, key);
+                continue;
+            }
+
+            if (!shouldMask(player, block)) {
                 reveal(player, block, key);
             }
         }
@@ -101,7 +183,7 @@ public final class BlockEntityMaskService implements Listener {
     public boolean shouldMask(Player player, Block block) {
         if (!shouldAffect(player)) return false;
         if (block == null || !player.getWorld().equals(block.getWorld())) return false;
-        if (!config.maskMaterials().contains(block.getType())) return false;
+        if (!config.isMaskTarget(block.getType())) return false;
         return !VisibilityUtil.visibleToBlock(player, block, config);
     }
 
@@ -118,7 +200,7 @@ public final class BlockEntityMaskService implements Listener {
 
     private void mask(Player player, Block block, BlockKey key, Material original) {
         Set<BlockKey> masked = maskedByPlayer.computeIfAbsent(player.getUniqueId(), ignored -> ConcurrentHashMap.newKeySet());
-        Material placeholder = config.placeholderFor(original);
+        Material placeholder = config.placeholderFor(block, original);
         player.sendBlockChange(block.getLocation(), placeholder.createBlockData());
         masked.add(key);
     }
@@ -144,6 +226,7 @@ public final class BlockEntityMaskService implements Listener {
 
     public void revealAllFor(Player player) {
         Set<BlockKey> keys = maskedByPlayer.remove(player.getUniqueId());
+        extraBlockCursors.remove(player.getUniqueId());
         if (keys == null) return;
         for (BlockKey key : keys) {
             World world = Bukkit.getWorld(key.worldId());
@@ -156,6 +239,7 @@ public final class BlockEntityMaskService implements Listener {
     public void revealAll() {
         for (Player player : Bukkit.getOnlinePlayers()) revealAllFor(player);
         maskedByPlayer.clear();
+        extraBlockCursors.clear();
     }
 
     @EventHandler
@@ -166,10 +250,41 @@ public final class BlockEntityMaskService implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         maskedByPlayer.remove(event.getPlayer().getUniqueId());
+        extraBlockCursors.remove(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
     public void onWorldChange(PlayerChangedWorldEvent event) {
         revealAllFor(event.getPlayer());
+    }
+
+    private static final class ExtraBlockScanCursor {
+        private UUID worldId;
+        private int radius;
+        private int minY;
+        private int maxY;
+        private int cursor;
+
+        private boolean matches(UUID worldId, int radius, int minY, int maxY) {
+            return Objects.equals(this.worldId, worldId)
+                    && this.radius == radius
+                    && this.minY == minY
+                    && this.maxY == maxY;
+        }
+
+        private void reset(UUID worldId, int radius, int minY, int maxY) {
+            this.worldId = worldId;
+            this.radius = radius;
+            this.minY = minY;
+            this.maxY = maxY;
+            this.cursor = 0;
+        }
+
+        private int next(int total) {
+            if (total <= 0) return 0;
+            int value = cursor;
+            cursor = (cursor + 1) % total;
+            return value;
+        }
     }
 }
