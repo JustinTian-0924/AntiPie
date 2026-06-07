@@ -26,6 +26,14 @@ visibility:
   # 115-140 is usually practical for storage/shop rooms with many chests.
   field-of-view-degrees: 130.0
 
+  # Short TTL cache for visibleToBlock result. 250-500ms is usually safe.
+  # Lower = more responsive. Higher = lower CPU but slightly stale visibility.
+  block-visibility-cache-ttl-ms: 350
+
+  # Sample density for LOOSE block LOS.
+  # 3 = 27 samples, much cheaper. 5 = 125 samples, more forgiving but heavier.
+  loose-los-samples-per-axis: 3
+
   # Smaller = more precise but more CPU. 0.25 is a good default.
   loose-los-step: 0.25
 

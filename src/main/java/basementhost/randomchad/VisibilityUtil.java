@@ -10,8 +10,21 @@ import org.bukkit.entity.Player;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.UUID;
+
 public final class VisibilityUtil {
+    private static final Map<BlockVisibilityCacheKey, CachedVisibility> BLOCK_VISIBILITY_CACHE = new HashMap<>();
+    private static long lastCacheCleanupMillis = 0L;
+
     private VisibilityUtil() {}
+
+    public static void clearCache() {
+        BLOCK_VISIBILITY_CACHE.clear();
+        lastCacheCleanupMillis = 0L;
+    }
 
     /**
      * BlockEntity visibility check.
@@ -32,12 +45,33 @@ public final class VisibilityUtil {
 
         Location eye = player.getEyeLocation();
         Location center = targetBlock.getLocation().toCenterLocation();
-        double distance = eye.distance(center);
+        double distanceSquared = eye.distanceSquared(center);
+        double close = config.closeRevealRadius();
+        double max = config.maxDistance();
 
-        if (distance <= config.closeRevealRadius()) return true;
-        if (distance > config.maxDistance()) return false;
+        if (distanceSquared <= close * close) return true;
+        if (distanceSquared > max * max) return false;
         if (!config.useLineOfSight()) return true;
 
+        long ttlMillis = config.blockVisibilityCacheTtlMillis();
+        if (ttlMillis > 0L) {
+            long now = System.currentTimeMillis();
+            BlockVisibilityCacheKey key = BlockVisibilityCacheKey.of(player, targetBlock);
+            CachedVisibility cached = BLOCK_VISIBILITY_CACHE.get(key);
+            if (cached != null && now - cached.createdAtMillis <= ttlMillis) {
+                return cached.visible;
+            }
+
+            boolean visible = computeVisibleToBlock(player, targetBlock, config, eye);
+            BLOCK_VISIBILITY_CACHE.put(key, new CachedVisibility(visible, now));
+            cleanupCacheIfNeeded(now, ttlMillis);
+            return visible;
+        }
+
+        return computeVisibleToBlock(player, targetBlock, config, eye);
+    }
+
+    private static boolean computeVisibleToBlock(Player player, Block targetBlock, AntiPieConfig config, Location eye) {
         String mode = config.lineOfSightMode();
         if ("STRICT".equalsIgnoreCase(mode)) {
             return strictRayCanReachTargetBlock(player, targetBlock);
@@ -56,6 +90,24 @@ public final class VisibilityUtil {
 
         // Fallback: some odd collisions are better handled by Bukkit's ray trace.
         return strictRayCanReachTargetBlock(player, targetBlock);
+    }
+
+    private static void cleanupCacheIfNeeded(long now, long ttlMillis) {
+        if (BLOCK_VISIBILITY_CACHE.size() < 4096 && now - lastCacheCleanupMillis < 5000L) return;
+        lastCacheCleanupMillis = now;
+
+        Iterator<Map.Entry<BlockVisibilityCacheKey, CachedVisibility>> it = BLOCK_VISIBILITY_CACHE.entrySet().iterator();
+        while (it.hasNext()) {
+            CachedVisibility value = it.next().getValue();
+            if (now - value.createdAtMillis > ttlMillis) {
+                it.remove();
+            }
+        }
+
+        // Emergency bound for huge storage areas / many players.
+        if (BLOCK_VISIBILITY_CACHE.size() > 50000) {
+            BLOCK_VISIBILITY_CACHE.clear();
+        }
     }
 
     /**
@@ -124,9 +176,9 @@ public final class VisibilityUtil {
     private static boolean looseCanReachTargetBlock(Player player, Block targetBlock, AntiPieConfig config) {
         Location base = targetBlock.getLocation();
 
-        // More samples than strict mode. This helps with blocks that are only
-        // partly visible through windows, doors, counters, slabs, signs, etc.
-        double[] offsets = {0.10D, 0.30D, 0.50D, 0.70D, 0.90D};
+        // Configurable sample density. 3 = 27 samples, 5 = 125 samples.
+        // 27 is usually enough after LOOSE blocker rules and is much cheaper.
+        double[] offsets = looseSampleOffsets(config.looseLosSamplesPerAxis());
         for (double x : offsets) {
             for (double y : offsets) {
                 for (double z : offsets) {
@@ -250,11 +302,34 @@ public final class VisibilityUtil {
         );
     }
 
+    private static double[] looseSampleOffsets(int samplesPerAxis) {
+        int count = Math.max(1, Math.min(5, samplesPerAxis));
+        if (count == 1) return new double[] {0.50D};
+        if (count == 2) return new double[] {0.25D, 0.75D};
+        if (count == 3) return new double[] {0.20D, 0.50D, 0.80D};
+        if (count == 4) return new double[] {0.15D, 0.38D, 0.62D, 0.85D};
+        return new double[] {0.10D, 0.30D, 0.50D, 0.70D, 0.90D};
+    }
+
     private static boolean sameBlock(Block a, Block b) {
         if (a == null || b == null) return false;
         return a.getWorld().equals(b.getWorld())
                 && a.getX() == b.getX()
                 && a.getY() == b.getY()
                 && a.getZ() == b.getZ();
+    }
+
+    private record CachedVisibility(boolean visible, long createdAtMillis) {}
+
+    private record BlockVisibilityCacheKey(UUID playerId, UUID worldId, int x, int y, int z) {
+        static BlockVisibilityCacheKey of(Player player, Block block) {
+            return new BlockVisibilityCacheKey(
+                    player.getUniqueId(),
+                    block.getWorld().getUID(),
+                    block.getX(),
+                    block.getY(),
+                    block.getZ()
+            );
+        }
     }
 }

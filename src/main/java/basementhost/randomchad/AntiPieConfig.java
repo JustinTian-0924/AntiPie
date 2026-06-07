@@ -19,6 +19,8 @@ public final class AntiPieConfig {
     private double fieldOfViewDegrees;
     private double looseLosStep;
     private boolean looseLosIgnoreMaskMaterialsAsBlockers;
+    private long blockVisibilityCacheTtlMillis;
+    private int looseLosSamplesPerAxis;
     private boolean protocolEnabled;
     private boolean protocolChunkRemask;
     private boolean protocolBlockEntityData;
@@ -51,6 +53,8 @@ public final class AntiPieConfig {
         fieldOfViewDegrees = c.getDouble("visibility.field-of-view-degrees", 115.0D);
         looseLosStep = c.getDouble("visibility.loose-los-step", 0.25D);
         looseLosIgnoreMaskMaterialsAsBlockers = c.getBoolean("visibility.loose-los-ignore-mask-materials-as-blockers", true);
+        blockVisibilityCacheTtlMillis = Math.max(0L, c.getLong("visibility.block-visibility-cache-ttl-ms", 350L));
+        looseLosSamplesPerAxis = Math.max(1, Math.min(5, c.getInt("visibility.loose-los-samples-per-axis", 3)));
         protocolEnabled = c.getBoolean("protocol.enabled", true);
         protocolChunkRemask = c.getBoolean("protocol.chunk-remask", true);
         protocolBlockEntityData = c.getBoolean("protocol.cancel-hidden-block-entity-data", true);
@@ -106,6 +110,8 @@ public final class AntiPieConfig {
     public double fieldOfViewDegrees() { return fieldOfViewDegrees; }
     public double looseLosStep() { return looseLosStep; }
     public boolean looseLosIgnoreMaskMaterialsAsBlockers() { return looseLosIgnoreMaskMaterialsAsBlockers; }
+    public long blockVisibilityCacheTtlMillis() { return blockVisibilityCacheTtlMillis; }
+    public int looseLosSamplesPerAxis() { return looseLosSamplesPerAxis; }
     public boolean protocolEnabled() { return protocolEnabled; }
     public boolean protocolChunkRemask() { return protocolChunkRemask; }
     public boolean protocolBlockEntityData() { return protocolBlockEntityData; }

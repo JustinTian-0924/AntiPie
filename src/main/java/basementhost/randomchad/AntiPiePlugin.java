@@ -37,6 +37,7 @@ public final class AntiPiePlugin extends JavaPlugin {
         if (protocolMaskService != null) protocolMaskService.unregister();
         if (blockEntityMaskService != null) blockEntityMaskService.revealAll();
         if (entityMaskService != null) entityMaskService.revealAll();
+        VisibilityUtil.clearCache();
         getLogger().info("AntiPie disabled.");
     }
 
@@ -63,6 +64,7 @@ public final class AntiPiePlugin extends JavaPlugin {
         if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
             reloadConfig();
             antiPieConfig.reload();
+            VisibilityUtil.clearCache();
             blockEntityMaskService.revealAll();
             entityMaskService.revealAll();
             protocolMaskService.register();
