@@ -27,13 +27,13 @@ visibility:
 
   # Safety rescan even if the player is standing still. Prevents stale states
   # after nearby block/entity changes. 40 ticks = 2 seconds.
-  force-rescan-interval-ticks: 200
+  force-rescan-interval-ticks: 100
 
   # Anything this close is always revealed, even without line of sight.
   close-reveal-radius: 8.0
 
   # Maximum range AntiPie checks around each player.
-  max-distance: 224.0
+  max-distance: 192.0
 
   # true = reveal when player has line of sight, plus close reveal radius.
   # false = reveal only based on close reveal radius.
@@ -49,7 +49,7 @@ visibility:
 
   # Short TTL cache for visibleToBlock result. 250-500ms is usually safe.
   # Lower = more responsive. Higher = lower CPU but slightly stale visibility.
-  block-visibility-cache-ttl-ms: 350
+  block-visibility-cache-ttl-ms: 500
 
   # Sample density for LOOSE block LOS.
   # 3 = 27 samples, much cheaper. 5 = 125 samples, more forgiving but heavier.
@@ -88,6 +88,68 @@ protocol:
   # only check cached hidden state instead of running fresh LOS on every packet.
   # Keep this false unless you specifically need maximum strictness.
   recheck-entity-visibility-on-tracking-packets: false
+
+
+obfuscation:
+  # Client-side fake block noise. Server blocks are not changed.
+  # This is meant to confuse Pie Chart / storage ESP by adding decoy containers
+  # and functional blocks in places the player cannot directly see.
+  enabled: true
+
+  # Separate low-frequency scan. It is processed through the same round-robin
+  # player budget, so it should not create large spikes.
+  scan-interval-ticks: 60
+
+  # Keep a moderate amount of fake blocks per player. More decoys = stronger noise
+  # but more block-change packets and more maintenance work.
+  target-decoys-per-player: 48
+  max-decoys-per-player: 80
+
+  # How many new fake blocks may be sent to a player on one obfuscation scan.
+  # This keeps packet cost flat when a player first joins or teleports.
+  new-decoys-per-scan: 6
+
+  # Random candidate attempts per scan. Raising this makes it easier to reach the
+  # target count in caves/bases but increases LOS checks.
+  candidate-attempts-per-scan: 48
+
+  # Decoys are placed in an annulus around the player, not right next to them.
+  min-distance: 16.0
+  max-distance: 192.0
+
+  # Vertical search range relative to the player's current Y.
+  min-y-offset: -56
+  max-y-offset: 56
+
+  # Safer default: place fake blocks over existing solid, occluding server blocks
+  # only. This avoids fake containers appearing in open air if visibility checks
+  # temporarily lag behind movement.
+  require-solid-real-block: true
+
+  # Only create decoys where the player currently cannot see the target block.
+  require-not-visible: true
+
+  # Do not place fake blocks over real containers/spawners/etc that AntiPie is
+  # already masking. This prevents decoys and real masks from fighting each other.
+  avoid-real-mask-materials: true
+
+  # Remove decoys as soon as the player gets line-of-sight or moves too close.
+  remove-when-visible: true
+
+  fake-materials:
+    - CHEST
+    - TRAPPED_CHEST
+    - BARREL
+    - ENDER_CHEST
+    - HOPPER
+    - FURNACE
+    - BLAST_FURNACE
+    - SMOKER
+    - SPAWNER
+    - BREWING_STAND
+    - ENCHANTING_TABLE
+    - SHULKER_BOX
+    - CRAFTER
 
 block-entities:
   enabled: true
