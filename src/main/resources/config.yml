@@ -5,14 +5,35 @@ worlds:
   exclude: []
 
 visibility:
-  # Lower = faster reveal/remask, higher = less CPU use.
+  # Legacy fallback. New versions use separate block/entity intervals below.
   scan-interval-ticks: 10
 
+  # Block scans are the expensive part because they evaluate block-entity LOS.
+  # 12-20 ticks is usually enough for Anti-PieChart use; players do not need
+  # chest/spawner reveal to update every tick.
+  block-scan-interval-ticks: 14
+
+  # Entity scans maintain anti-ESP hide/show state. Tracking packets no longer
+  # recompute LOS by default, so this can usually be 15-30 ticks.
+  entity-scan-interval-ticks: 20
+
+  # Round-robin player budget. Higher = more responsive, lower = flatter TPS cost.
+  max-players-scanned-per-tick: 3
+
+  # Skip block scans unless the player moved or turned enough. This is important
+  # in storage rooms where standing still would otherwise keep rechecking LOS.
+  movement-rescan-distance: 0.75
+  rotation-rescan-degrees: 10.0
+
+  # Safety rescan even if the player is standing still. Prevents stale states
+  # after nearby block/entity changes. 40 ticks = 2 seconds.
+  force-rescan-interval-ticks: 200
+
   # Anything this close is always revealed, even without line of sight.
-  close-reveal-radius: 6.0
+  close-reveal-radius: 8.0
 
   # Maximum range AntiPie checks around each player.
-  max-distance: 128.0
+  max-distance: 224.0
 
   # true = reveal when player has line of sight, plus close reveal radius.
   # false = reveal only based on close reveal radius.
@@ -44,8 +65,13 @@ protocol:
   # Requires ProtocolLib to be installed on the server.
   enabled: true
 
-  # When a chunk packet is sent, schedule an immediate per-player remask for that chunk.
+  # When a chunk packet is sent, schedule a per-player remask for that chunk.
   chunk-remask: true
+
+  # Prevent repeated remask scans for the same player+chunk during chunk resend bursts.
+  # 8 ticks is a good compromise: newly loaded chunks are still masked quickly,
+  # but ProtocolLib will not trigger repeated scanChunk calls for the same chunk.
+  chunk-remask-cooldown-ticks: 8
 
   # Cancel BlockEntity NBT packets while the block is masked.
   # This protects against clients learning hidden chest/spawner/etc data after chunk load.
@@ -57,6 +83,11 @@ protocol:
 
   # Cancel metadata/movement/equipment packets for entities that are currently hidden.
   cancel-hidden-entity-tracking-packets: true
+
+  # Disabled by default for performance. When false, ProtocolLib tracking packets
+  # only check cached hidden state instead of running fresh LOS on every packet.
+  # Keep this false unless you specifically need maximum strictness.
+  recheck-entity-visibility-on-tracking-packets: false
 
 block-entities:
   enabled: true

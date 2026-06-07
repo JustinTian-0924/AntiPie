@@ -16,12 +16,16 @@ import org.bukkit.plugin.Plugin;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class ProtocolMaskService {
     private final Plugin plugin;
     private final AntiPieConfig config;
     private final BlockEntityMaskService blockEntityMaskService;
     private final EntityMaskService entityMaskService;
+    private final Map<UUID, Map<Long, Long>> lastChunkRemaskMillisByPlayer = new ConcurrentHashMap<>();
 
     private ProtocolManager protocolManager;
     private PacketAdapter mapChunkListener;
@@ -47,6 +51,7 @@ public final class ProtocolMaskService {
 
     public void register() {
         unregister();
+        lastChunkRemaskMillisByPlayer.clear();
 
         if (!config.enabled() || !config.protocolEnabled()) return;
         if (!available()) {
@@ -85,6 +90,7 @@ public final class ProtocolMaskService {
             protocolManager.removePacketListener(entityTrackingListener);
             entityTrackingListener = null;
         }
+        lastChunkRemaskMillisByPlayer.clear();
     }
 
     private void registerChunkRemaskListener() {
@@ -99,6 +105,7 @@ public final class ProtocolMaskService {
                 Integer chunkX = readInteger(event.getPacket(), 0);
                 Integer chunkZ = readInteger(event.getPacket(), 1);
                 if (chunkX == null || chunkZ == null) return;
+                if (!shouldScheduleChunkRemask(viewer, chunkX, chunkZ)) return;
 
                 Bukkit.getScheduler().runTask(plugin, () -> {
                     if (!viewer.isOnline()) return;
@@ -107,6 +114,26 @@ public final class ProtocolMaskService {
             }
         };
         protocolManager.addPacketListener(mapChunkListener);
+    }
+
+    private boolean shouldScheduleChunkRemask(Player viewer, int chunkX, int chunkZ) {
+        long cooldownTicks = config.protocolChunkRemaskCooldownTicks();
+        if (cooldownTicks <= 0L) return true;
+
+        long now = System.currentTimeMillis();
+        long cooldownMillis = cooldownTicks * 50L;
+        long key = (((long) chunkX) << 32) ^ (chunkZ & 0xffffffffL);
+
+        Map<Long, Long> byChunk = lastChunkRemaskMillisByPlayer.computeIfAbsent(
+                viewer.getUniqueId(), ignored -> new ConcurrentHashMap<>()
+        );
+
+        Long previous = byChunk.get(key);
+        if (previous != null && now - previous < cooldownMillis) return false;
+
+        byChunk.put(key, now);
+        if (byChunk.size() > 4096) byChunk.clear();
+        return true;
     }
 
     private void registerBlockEntityDataListener() {
@@ -122,13 +149,12 @@ public final class ProtocolMaskService {
                 if (position == null) return;
 
                 Location loc = new Location(viewer.getWorld(), position.getX(), position.getY(), position.getZ());
-                if (blockEntityMaskService.isMaskedFor(viewer, loc) || blockEntityMaskService.shouldMask(viewer, loc.toCenterLocation())) {
-                    event.setCancelled(true);
-                    Bukkit.getScheduler().runTask(plugin, () -> {
-                        if (!viewer.isOnline()) return;
-                        blockEntityMaskService.mask(viewer, loc.getBlock());
-                    });
 
+                // Hot path: do not run a fresh LOS calculation for every tile data packet.
+                // Periodic/chunk scans maintain the masked state. This keeps ProtocolLib
+                // overhead low while still preventing masked blocks from receiving updates.
+                if (blockEntityMaskService.isMaskedFor(viewer, loc)) {
+                    event.setCancelled(true);
                     if (config.debugVerbose()) {
                         plugin.getLogger().info("Cancelled hidden block entity data for " + viewer.getName()
                                 + " at " + position.getX() + "," + position.getY() + "," + position.getZ());
@@ -191,10 +217,22 @@ public final class ProtocolMaskService {
                 Integer entityId = readInteger(event.getPacket(), 0);
                 if (entityId == null) return;
 
-                Entity entity = entityMaskService.findEntityByRuntimeId(viewer.getWorld(), entityId);
+                // Extremely hot path. Default behavior is now state-based:
+                // if the scanner/spawn listener has already marked this entity hidden,
+                // cancel tracking packets; otherwise do not re-run LOS here.
+                if (entityMaskService.isRuntimeIdHiddenFor(viewer, entityId)) {
+                    event.setCancelled(true);
+                    return;
+                }
+
+                // Optional old behavior for maximum strictness, disabled by default
+                // because it can run LOS and world entity lookup on many packets per tick.
+                if (!config.protocolRecheckEntityVisibilityOnTrackingPackets()) return;
+
+                Entity entity = readEntity(event.getPacket(), viewer);
                 if (entity == null) return;
 
-                if (entityMaskService.isHiddenFor(viewer, entity) || entityMaskService.shouldHide(viewer, entity)) {
+                if (entityMaskService.shouldHide(viewer, entity)) {
                     event.setCancelled(true);
                     entityMaskService.rememberHidden(viewer, entity);
                 }

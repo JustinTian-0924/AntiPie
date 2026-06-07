@@ -12,8 +12,8 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.Plugin;
 
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -21,7 +21,8 @@ import java.util.UUID;
 public final class EntityMaskService implements Listener {
     private final Plugin plugin;
     private final AntiPieConfig config;
-    private final Map<UUID, Set<UUID>> hiddenByPlayer = new HashMap<>();
+    private final Map<UUID, Set<UUID>> hiddenByPlayer = new ConcurrentHashMap<>();
+    private final Map<UUID, Set<Integer>> hiddenRuntimeIdsByPlayer = new ConcurrentHashMap<>();
 
     public EntityMaskService(Plugin plugin, AntiPieConfig config) {
         this.plugin = plugin;
@@ -86,8 +87,15 @@ public final class EntityMaskService implements Listener {
         return hidden != null && hidden.contains(entity.getUniqueId());
     }
 
+    public boolean isRuntimeIdHiddenFor(Player viewer, int runtimeEntityId) {
+        if (viewer == null) return false;
+        Set<Integer> hidden = hiddenRuntimeIdsByPlayer.get(viewer.getUniqueId());
+        return hidden != null && hidden.contains(runtimeEntityId);
+    }
+
     public void rememberHidden(Player viewer, Entity entity) {
-        hiddenByPlayer.computeIfAbsent(viewer.getUniqueId(), ignored -> new HashSet<>()).add(entity.getUniqueId());
+        hiddenByPlayer.computeIfAbsent(viewer.getUniqueId(), ignored -> ConcurrentHashMap.newKeySet()).add(entity.getUniqueId());
+        hiddenRuntimeIdsByPlayer.computeIfAbsent(viewer.getUniqueId(), ignored -> ConcurrentHashMap.newKeySet()).add(entity.getEntityId());
     }
 
     public void hide(Player viewer, Entity entity) {
@@ -99,6 +107,8 @@ public final class EntityMaskService implements Listener {
         viewer.showEntity(plugin, entity);
         Set<UUID> hidden = hiddenByPlayer.get(viewer.getUniqueId());
         if (hidden != null) hidden.remove(entity.getUniqueId());
+        Set<Integer> hiddenRuntimeIds = hiddenRuntimeIdsByPlayer.get(viewer.getUniqueId());
+        if (hiddenRuntimeIds != null) hiddenRuntimeIds.remove(entity.getEntityId());
     }
 
     public Entity findEntity(World world, UUID id) {
@@ -116,6 +126,7 @@ public final class EntityMaskService implements Listener {
     }
 
     public void revealAllFor(Player viewer) {
+        hiddenRuntimeIdsByPlayer.remove(viewer.getUniqueId());
         Set<UUID> ids = hiddenByPlayer.remove(viewer.getUniqueId());
         if (ids == null) return;
         for (UUID id : ids) {
@@ -127,6 +138,7 @@ public final class EntityMaskService implements Listener {
     public void revealAll() {
         for (Player player : Bukkit.getOnlinePlayers()) revealAllFor(player);
         hiddenByPlayer.clear();
+        hiddenRuntimeIdsByPlayer.clear();
     }
 
     @EventHandler
@@ -137,6 +149,7 @@ public final class EntityMaskService implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         hiddenByPlayer.remove(event.getPlayer().getUniqueId());
+        hiddenRuntimeIdsByPlayer.remove(event.getPlayer().getUniqueId());
     }
 
     @EventHandler

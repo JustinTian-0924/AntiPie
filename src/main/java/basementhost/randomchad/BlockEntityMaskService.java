@@ -16,8 +16,8 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.Plugin;
 
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -25,7 +25,7 @@ import java.util.UUID;
 public final class BlockEntityMaskService implements Listener {
     private final Plugin plugin;
     private final AntiPieConfig config;
-    private final Map<UUID, Set<BlockKey>> maskedByPlayer = new HashMap<>();
+    private final Map<UUID, Set<BlockKey>> maskedByPlayer = new ConcurrentHashMap<>();
 
     public BlockEntityMaskService(Plugin plugin, AntiPieConfig config) {
         this.plugin = plugin;
@@ -117,7 +117,7 @@ public final class BlockEntityMaskService implements Listener {
     }
 
     private void mask(Player player, Block block, BlockKey key, Material original) {
-        Set<BlockKey> masked = maskedByPlayer.computeIfAbsent(player.getUniqueId(), ignored -> new HashSet<>());
+        Set<BlockKey> masked = maskedByPlayer.computeIfAbsent(player.getUniqueId(), ignored -> ConcurrentHashMap.newKeySet());
         Material placeholder = config.placeholderFor(original);
         player.sendBlockChange(block.getLocation(), placeholder.createBlockData());
         masked.add(key);

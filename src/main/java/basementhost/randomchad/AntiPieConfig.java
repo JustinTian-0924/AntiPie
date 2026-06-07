@@ -28,6 +28,14 @@ public final class AntiPieConfig {
     private boolean protocolEntityTrackingPackets;
     private boolean debugVerbose;
     private long scanIntervalTicks;
+    private long blockScanIntervalTicks;
+    private long entityScanIntervalTicks;
+    private int maxPlayersScannedPerTick;
+    private double movementRescanDistance;
+    private double rotationRescanDegrees;
+    private long forceRescanIntervalTicks;
+    private long protocolChunkRemaskCooldownTicks;
+    private boolean protocolRecheckEntityVisibilityOnTrackingPackets;
     private double closeRevealRadius;
     private double maxDistance;
     private String bypassPermission;
@@ -61,7 +69,15 @@ public final class AntiPieConfig {
         protocolEntitySpawn = c.getBoolean("protocol.cancel-hidden-entity-spawn", true);
         protocolEntityTrackingPackets = c.getBoolean("protocol.cancel-hidden-entity-tracking-packets", true);
         debugVerbose = c.getBoolean("debug.verbose", false);
-        scanIntervalTicks = c.getLong("visibility.scan-interval-ticks", 10L);
+        scanIntervalTicks = Math.max(1L, c.getLong("visibility.scan-interval-ticks", 10L));
+        blockScanIntervalTicks = Math.max(1L, c.getLong("visibility.block-scan-interval-ticks", scanIntervalTicks));
+        entityScanIntervalTicks = Math.max(1L, c.getLong("visibility.entity-scan-interval-ticks", Math.max(10L, scanIntervalTicks)));
+        maxPlayersScannedPerTick = Math.max(1, c.getInt("visibility.max-players-scanned-per-tick", 2));
+        movementRescanDistance = Math.max(0.0D, c.getDouble("visibility.movement-rescan-distance", 0.75D));
+        rotationRescanDegrees = Math.max(0.0D, c.getDouble("visibility.rotation-rescan-degrees", 10.0D));
+        forceRescanIntervalTicks = Math.max(1L, c.getLong("visibility.force-rescan-interval-ticks", 40L));
+        protocolChunkRemaskCooldownTicks = Math.max(0L, c.getLong("protocol.chunk-remask-cooldown-ticks", 8L));
+        protocolRecheckEntityVisibilityOnTrackingPackets = c.getBoolean("protocol.recheck-entity-visibility-on-tracking-packets", false);
         closeRevealRadius = c.getDouble("visibility.close-reveal-radius", 4.0D);
         maxDistance = c.getDouble("visibility.max-distance", 96.0D);
         bypassPermission = c.getString("permissions.bypass", "antipie.bypass");
@@ -119,6 +135,14 @@ public final class AntiPieConfig {
     public boolean protocolEntityTrackingPackets() { return protocolEntityTrackingPackets; }
     public boolean debugVerbose() { return debugVerbose; }
     public long scanIntervalTicks() { return scanIntervalTicks; }
+    public long blockScanIntervalTicks() { return blockScanIntervalTicks; }
+    public long entityScanIntervalTicks() { return entityScanIntervalTicks; }
+    public int maxPlayersScannedPerTick() { return maxPlayersScannedPerTick; }
+    public double movementRescanDistance() { return movementRescanDistance; }
+    public double rotationRescanDegrees() { return rotationRescanDegrees; }
+    public long forceRescanIntervalTicks() { return forceRescanIntervalTicks; }
+    public long protocolChunkRemaskCooldownTicks() { return protocolChunkRemaskCooldownTicks; }
+    public boolean protocolRecheckEntityVisibilityOnTrackingPackets() { return protocolRecheckEntityVisibilityOnTrackingPackets; }
     public double closeRevealRadius() { return closeRevealRadius; }
     public double maxDistance() { return maxDistance; }
     public String bypassPermission() { return bypassPermission; }
