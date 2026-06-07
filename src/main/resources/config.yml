@@ -18,6 +18,20 @@ visibility:
   # false = reveal only based on close reveal radius.
   use-line-of-sight: true
 
+  # STRICT = Bukkit rayTraceBlocks based check. More accurate, but can be too strict.
+  # LOOSE = view-cone + only full occluding blocks count as blockers. Recommended.
+  line-of-sight-mode: LOOSE
+
+  # Wider value = more things on screen count as visible.
+  # 115-140 is usually practical for storage/shop rooms with many chests.
+  field-of-view-degrees: 130.0
+
+  # Smaller = more precise but more CPU. 0.25 is a good default.
+  loose-los-step: 0.25
+
+  # Prevent nearby chests/barrels/shulkers from blocking LOS to each other.
+  loose-los-ignore-mask-materials-as-blockers: true
+
 protocol:
   # Requires ProtocolLib to be installed on the server.
   enabled: true

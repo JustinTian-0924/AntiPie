@@ -85,7 +85,7 @@ public final class BlockEntityMaskService implements Listener {
             BlockKey key = BlockKey.of(block);
             if (seenThisScan != null) seenThisScan.add(key);
 
-            if (shouldMask(player, block.getLocation().toCenterLocation())) {
+            if (shouldMask(player, block)) {
                 mask(player, block, key, original);
             } else {
                 reveal(player, block, key);
@@ -94,13 +94,15 @@ public final class BlockEntityMaskService implements Listener {
     }
 
     public boolean shouldMask(Player player, Location blockCenter) {
-        if (!shouldAffect(player)) return false;
         if (blockCenter == null || blockCenter.getWorld() == null) return false;
-        if (!player.getWorld().equals(blockCenter.getWorld())) return false;
+        return shouldMask(player, blockCenter.getBlock());
+    }
 
-        Block block = blockCenter.getBlock();
+    public boolean shouldMask(Player player, Block block) {
+        if (!shouldAffect(player)) return false;
+        if (block == null || !player.getWorld().equals(block.getWorld())) return false;
         if (!config.maskMaterials().contains(block.getType())) return false;
-        return !VisibilityUtil.visibleTo(player, block.getLocation().toCenterLocation(), config);
+        return !VisibilityUtil.visibleToBlock(player, block, config);
     }
 
     public boolean isMaskedFor(Player player, Location blockLocation) {
