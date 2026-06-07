@@ -1,0 +1,110 @@
+package basementhost.randomchad;
+
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.entity.EntityType;
+import org.bukkit.plugin.Plugin;
+
+import java.util.*;
+
+public final class AntiPieConfig {
+    private final Plugin plugin;
+    private boolean enabled;
+    private boolean blockEntitiesEnabled;
+    private boolean entitiesEnabled;
+    private boolean remaskWhenLeaving;
+    private boolean useLineOfSight;
+    private boolean protocolEnabled;
+    private boolean protocolChunkRemask;
+    private boolean protocolBlockEntityData;
+    private boolean protocolEntitySpawn;
+    private boolean protocolEntityTrackingPackets;
+    private boolean debugVerbose;
+    private long scanIntervalTicks;
+    private double closeRevealRadius;
+    private double maxDistance;
+    private String bypassPermission;
+    private Set<String> includedWorlds;
+    private Set<String> excludedWorlds;
+    private Set<Material> maskMaterials;
+    private Map<Material, Material> placeholders;
+    private Set<EntityType> suppressTypes;
+
+    public AntiPieConfig(Plugin plugin) {
+        this.plugin = plugin;
+        reload();
+    }
+
+    public void reload() {
+        var c = plugin.getConfig();
+        enabled = c.getBoolean("enabled", true);
+        blockEntitiesEnabled = c.getBoolean("block-entities.enabled", true);
+        entitiesEnabled = c.getBoolean("entities.enabled", true);
+        remaskWhenLeaving = c.getBoolean("block-entities.remask-when-leaving", true);
+        useLineOfSight = c.getBoolean("visibility.use-line-of-sight", true);
+        protocolEnabled = c.getBoolean("protocol.enabled", true);
+        protocolChunkRemask = c.getBoolean("protocol.chunk-remask", true);
+        protocolBlockEntityData = c.getBoolean("protocol.cancel-hidden-block-entity-data", true);
+        protocolEntitySpawn = c.getBoolean("protocol.cancel-hidden-entity-spawn", true);
+        protocolEntityTrackingPackets = c.getBoolean("protocol.cancel-hidden-entity-tracking-packets", true);
+        debugVerbose = c.getBoolean("debug.verbose", false);
+        scanIntervalTicks = c.getLong("visibility.scan-interval-ticks", 10L);
+        closeRevealRadius = c.getDouble("visibility.close-reveal-radius", 4.0D);
+        maxDistance = c.getDouble("visibility.max-distance", 96.0D);
+        bypassPermission = c.getString("permissions.bypass", "antipie.bypass");
+        includedWorlds = new HashSet<>(c.getStringList("worlds.include"));
+        excludedWorlds = new HashSet<>(c.getStringList("worlds.exclude"));
+
+        maskMaterials = new HashSet<>();
+        for (String name : c.getStringList("block-entities.mask-materials")) {
+            Material m = Material.matchMaterial(name);
+            if (m != null) maskMaterials.add(m);
+            else plugin.getLogger().warning("Unknown material in block-entities.mask-materials: " + name);
+        }
+
+        placeholders = new EnumMap<>(Material.class);
+        ConfigurationSection sec = c.getConfigurationSection("block-entities.placeholders");
+        if (sec != null) {
+            for (String key : sec.getKeys(false)) {
+                Material from = Material.matchMaterial(key);
+                Material to = Material.matchMaterial(sec.getString(key, "STONE"));
+                if (from != null && to != null) placeholders.put(from, to);
+            }
+        }
+
+        suppressTypes = new HashSet<>();
+        for (String name : c.getStringList("entities.suppress-types")) {
+            try {
+                suppressTypes.add(EntityType.valueOf(name.toUpperCase(Locale.ROOT)));
+            } catch (IllegalArgumentException ex) {
+                plugin.getLogger().warning("Unknown entity type in entities.suppress-types: " + name);
+            }
+        }
+    }
+
+    public boolean worldAllowed(World world) {
+        String name = world.getName();
+        if (!includedWorlds.isEmpty() && !includedWorlds.contains(name)) return false;
+        return !excludedWorlds.contains(name);
+    }
+
+    public boolean enabled() { return enabled; }
+    public boolean blockEntitiesEnabled() { return blockEntitiesEnabled; }
+    public boolean entitiesEnabled() { return entitiesEnabled; }
+    public boolean remaskWhenLeaving() { return remaskWhenLeaving; }
+    public boolean useLineOfSight() { return useLineOfSight; }
+    public boolean protocolEnabled() { return protocolEnabled; }
+    public boolean protocolChunkRemask() { return protocolChunkRemask; }
+    public boolean protocolBlockEntityData() { return protocolBlockEntityData; }
+    public boolean protocolEntitySpawn() { return protocolEntitySpawn; }
+    public boolean protocolEntityTrackingPackets() { return protocolEntityTrackingPackets; }
+    public boolean debugVerbose() { return debugVerbose; }
+    public long scanIntervalTicks() { return scanIntervalTicks; }
+    public double closeRevealRadius() { return closeRevealRadius; }
+    public double maxDistance() { return maxDistance; }
+    public String bypassPermission() { return bypassPermission; }
+    public Set<Material> maskMaterials() { return maskMaterials; }
+    public Material placeholderFor(Material original) { return placeholders.getOrDefault(original, Material.STONE); }
+    public Set<EntityType> suppressTypes() { return suppressTypes; }
+}

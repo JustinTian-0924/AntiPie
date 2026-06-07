@@ -1,0 +1,137 @@
+enabled: true
+
+worlds:
+  include: []
+  exclude: []
+
+visibility:
+  # Lower = faster reveal/remask, higher = less CPU use.
+  scan-interval-ticks: 10
+
+  # Anything this close is always revealed, even without line of sight.
+  close-reveal-radius: 6.0
+
+  # Maximum range AntiPie checks around each player.
+  max-distance: 128.0
+
+  # true = reveal when player has line of sight, plus close reveal radius.
+  # false = reveal only based on close reveal radius.
+  use-line-of-sight: true
+
+protocol:
+  # Requires ProtocolLib to be installed on the server.
+  enabled: true
+
+  # When a chunk packet is sent, schedule an immediate per-player remask for that chunk.
+  chunk-remask: true
+
+  # Cancel BlockEntity NBT packets while the block is masked.
+  # This protects against clients learning hidden chest/spawner/etc data after chunk load.
+  cancel-hidden-block-entity-data: true
+
+  # Cancel spawn packets for suppressed entities that are not visible to the viewer.
+  # This is the key Anti-ESP layer: clients cannot lock onto entities that were never sent.
+  cancel-hidden-entity-spawn: true
+
+  # Cancel metadata/movement/equipment packets for entities that are currently hidden.
+  cancel-hidden-entity-tracking-packets: true
+
+block-entities:
+  enabled: true
+  remask-when-leaving: true
+  mask-materials:
+    - CHEST
+    - TRAPPED_CHEST
+    - BARREL
+    - ENDER_CHEST
+    - HOPPER
+    - FURNACE
+    - BLAST_FURNACE
+    - SMOKER
+    - LECTERN
+    - SPAWNER
+    - JUKEBOX
+    - BREWING_STAND
+    - CAMPFIRE
+    - SOUL_CAMPFIRE
+    - BEE_NEST
+    - BEEHIVE
+    - COMPOSTER
+    - CARTOGRAPHY_TABLE
+    - SMITHING_TABLE
+    - STONECUTTER
+    - ENCHANTING_TABLE
+    - BELL
+    - CHISELED_BOOKSHELF
+    - CRAFTER
+    - SHULKER_BOX
+    - WHITE_SHULKER_BOX
+    - LIGHT_GRAY_SHULKER_BOX
+    - GRAY_SHULKER_BOX
+    - BLACK_SHULKER_BOX
+    - BROWN_SHULKER_BOX
+    - RED_SHULKER_BOX
+    - ORANGE_SHULKER_BOX
+    - YELLOW_SHULKER_BOX
+    - LIME_SHULKER_BOX
+    - GREEN_SHULKER_BOX
+    - CYAN_SHULKER_BOX
+    - LIGHT_BLUE_SHULKER_BOX
+    - BLUE_SHULKER_BOX
+    - PURPLE_SHULKER_BOX
+    - MAGENTA_SHULKER_BOX
+    - PINK_SHULKER_BOX
+  placeholders:
+    CHEST: CRAFTING_TABLE
+    TRAPPED_CHEST: CRAFTING_TABLE
+    BARREL: OAK_PLANKS
+    ENDER_CHEST: OBSIDIAN
+    HOPPER: POLISHED_ANDESITE
+    FURNACE: STONE
+    BLAST_FURNACE: STONE
+    SMOKER: STONE
+    LECTERN: OAK_PLANKS
+    SPAWNER: DEEPSLATE
+    JUKEBOX: OAK_PLANKS
+    BREWING_STAND: COBBLESTONE
+    CAMPFIRE: COBBLESTONE
+    SOUL_CAMPFIRE: COBBLESTONE
+    BEE_NEST: OAK_PLANKS
+    BEEHIVE: OAK_PLANKS
+    COMPOSTER: OAK_PLANKS
+    CARTOGRAPHY_TABLE: OAK_PLANKS
+    SMITHING_TABLE: OAK_PLANKS
+    STONECUTTER: STONE
+    ENCHANTING_TABLE: OBSIDIAN
+    BELL: GOLD_BLOCK
+    CHISELED_BOOKSHELF: BOOKSHELF
+    CRAFTER: CRAFTING_TABLE
+
+entities:
+  enabled: true
+  suppress-types:
+    - VILLAGER
+    - IRON_GOLEM
+    - ARMOR_STAND
+    - ALLAY
+    - COW
+    - SHEEP
+    - CHICKEN
+    - PIG
+    - CAMEL
+    - HORSE
+    - MULE
+    - DONKEY
+    - LLAMA
+    - RABBIT
+    - CAT
+    - TURTLE
+    - AXOLOTL
+    - SNIFFER
+    - ARMADILLO
+
+permissions:
+  bypass: antipie.bypass
+
+debug:
+  verbose: false

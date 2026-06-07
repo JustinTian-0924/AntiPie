@@ -1,0 +1,18 @@
+name: AntiPie
+version: 0.2.0
+main: basementhost.randomchad.AntiPiePlugin
+api-version: '26.1.2'
+description: Prevents abusing debug pie chart / ESP by masking hidden block entities and entities.
+author: Random_Chad
+depend:
+  - ProtocolLib
+commands:
+  antipie:
+    description: AntiPie admin command
+    usage: /antipie reload
+    permission: antipie.reload
+permissions:
+  antipie.reload:
+    default: op
+  antipie.bypass:
+    default: false
