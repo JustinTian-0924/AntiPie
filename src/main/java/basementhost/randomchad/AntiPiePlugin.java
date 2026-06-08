@@ -20,6 +20,7 @@ public final class AntiPiePlugin extends JavaPlugin {
     private BlockEntityMaskService blockEntityMaskService;
     private EntityMaskService entityMaskService;
     private DecoyBlockService decoyBlockService;
+    private NonTileDecoyService nonTileDecoyService;
     private FlashBlockService flashBlockService;
     private ProtocolMaskService protocolMaskService;
     private BukkitTask scanTask;
@@ -34,12 +35,14 @@ public final class AntiPiePlugin extends JavaPlugin {
         blockEntityMaskService = new BlockEntityMaskService(this, antiPieConfig);
         entityMaskService = new EntityMaskService(this, antiPieConfig);
         decoyBlockService = new DecoyBlockService(this, antiPieConfig);
+        nonTileDecoyService = new NonTileDecoyService(this, antiPieConfig, blockEntityMaskService, decoyBlockService);
         flashBlockService = new FlashBlockService(this, antiPieConfig, blockEntityMaskService, decoyBlockService);
         protocolMaskService = new ProtocolMaskService(this, antiPieConfig, blockEntityMaskService, entityMaskService);
 
         Bukkit.getPluginManager().registerEvents(blockEntityMaskService, this);
         Bukkit.getPluginManager().registerEvents(entityMaskService, this);
         Bukkit.getPluginManager().registerEvents(decoyBlockService, this);
+        Bukkit.getPluginManager().registerEvents(nonTileDecoyService, this);
         Bukkit.getPluginManager().registerEvents(flashBlockService, this);
 
         protocolMaskService.register();
@@ -57,6 +60,7 @@ public final class AntiPiePlugin extends JavaPlugin {
         }
         if (entityMaskService != null) entityMaskService.revealAll();
         if (decoyBlockService != null) decoyBlockService.revealAll();
+        if (nonTileDecoyService != null) nonTileDecoyService.revealAll();
         if (flashBlockService != null) flashBlockService.revealAll();
         scanStates.clear();
         VisibilityUtil.clearCache();
@@ -108,6 +112,7 @@ public final class AntiPiePlugin extends JavaPlugin {
             blockEntityMaskService.revealAllFor(player);
             entityMaskService.revealAllFor(player);
             decoyBlockService.revealAllFor(player);
+            nonTileDecoyService.revealAllFor(player);
             flashBlockService.revealAllFor(player);
             scanStates.remove(player.getUniqueId());
             return;
@@ -134,6 +139,11 @@ public final class AntiPiePlugin extends JavaPlugin {
         if (nowTick - state.lastObfuscationScanTick >= antiPieConfig.obfuscationScanIntervalTicks()) {
             decoyBlockService.scan(player);
             state.lastObfuscationScanTick = nowTick;
+        }
+
+        if (nowTick - state.lastNonTileDecoyScanTick >= antiPieConfig.nonTileDecoyScanIntervalTicks()) {
+            nonTileDecoyService.scan(player);
+            state.lastNonTileDecoyScanTick = nowTick;
         }
 
         if (nowTick - state.lastFlashScanTick >= antiPieConfig.flashObfuscationScanIntervalTicks()) {
@@ -164,6 +174,7 @@ public final class AntiPiePlugin extends JavaPlugin {
             blockEntityMaskService.clearNonTileIndex();
             entityMaskService.revealAll();
             decoyBlockService.revealAll();
+            nonTileDecoyService.revealAll();
             flashBlockService.revealAll();
             protocolMaskService.register();
             startScanner();
@@ -179,6 +190,7 @@ public final class AntiPiePlugin extends JavaPlugin {
         private long lastEntityScanTick = 0L;
         private long lastNonTileScanTick = 0L;
         private long lastObfuscationScanTick = 0L;
+        private long lastNonTileDecoyScanTick = 0L;
         private long lastFlashScanTick = 0L;
         private UUID worldId;
         private double x;

@@ -2,6 +2,7 @@ package basementhost.randomchad;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.ChunkSnapshot;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -40,6 +41,7 @@ public final class BlockEntityMaskService implements Listener {
      */
     private final Map<ChunkIndexKey, Set<BlockKey>> nonTileTargetsByChunk = new ConcurrentHashMap<>();
     private final Set<ChunkIndexKey> indexedNonTileChunks = ConcurrentHashMap.newKeySet();
+    private final Set<ChunkIndexKey> indexingNonTileChunks = ConcurrentHashMap.newKeySet();
 
     public BlockEntityMaskService(Plugin plugin, AntiPieConfig config) {
         this.plugin = plugin;
@@ -166,7 +168,59 @@ public final class BlockEntityMaskService implements Listener {
 
     private void indexNonTileChunk(World world, int chunkX, int chunkZ, ChunkIndexKey chunkKey) {
         if (indexedNonTileChunks.contains(chunkKey)) return;
+        if (indexingNonTileChunks.contains(chunkKey)) return;
         if (!world.isChunkLoaded(chunkX, chunkZ)) return;
+
+        if (config.nonTileAsyncIndexing()) {
+            indexNonTileChunkAsync(world, chunkX, chunkZ, chunkKey);
+        } else {
+            indexNonTileChunkSync(world, chunkX, chunkZ, chunkKey);
+        }
+    }
+
+    private void indexNonTileChunkAsync(World world, int chunkX, int chunkZ, ChunkIndexKey chunkKey) {
+        if (!indexingNonTileChunks.add(chunkKey)) return;
+
+        final UUID worldId = world.getUID();
+        final int baseX = chunkX << 4;
+        final int baseZ = chunkZ << 4;
+        final int minY = world.getMinHeight();
+        final int maxY = world.getMaxHeight() - 1;
+        final Set<Material> targetMaterials = Set.copyOf(config.nonTileMaskMaterials());
+
+        // ChunkSnapshot must be created on the server thread, but after this line
+        // the expensive per-block material checks are done off-thread. Do not use
+        // Bukkit World/Block/Entity APIs inside the async task.
+        final ChunkSnapshot snapshot = world.getChunkAt(chunkX, chunkZ).getChunkSnapshot(false, false, false);
+
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            try {
+                Set<BlockKey> targets = ConcurrentHashMap.newKeySet();
+                for (int y = minY; y <= maxY; y++) {
+                    for (int lx = 0; lx < 16; lx++) {
+                        for (int lz = 0; lz < 16; lz++) {
+                            Material type = snapshot.getBlockType(lx, y, lz);
+                            if (targetMaterials.contains(type)) {
+                                targets.add(BlockKey.of(worldId, baseX + lx, y, baseZ + lz));
+                            }
+                        }
+                    }
+                }
+
+                if (targets.isEmpty()) {
+                    nonTileTargetsByChunk.remove(chunkKey);
+                } else {
+                    nonTileTargetsByChunk.put(chunkKey, targets);
+                }
+                indexedNonTileChunks.add(chunkKey);
+            } finally {
+                indexingNonTileChunks.remove(chunkKey);
+            }
+        });
+    }
+
+    private void indexNonTileChunkSync(World world, int chunkX, int chunkZ, ChunkIndexKey chunkKey) {
+        if (!indexingNonTileChunks.add(chunkKey)) return;
 
         Set<BlockKey> targets = ConcurrentHashMap.newKeySet();
         int baseX = chunkX << 4;
@@ -174,9 +228,6 @@ public final class BlockEntityMaskService implements Listener {
         int minY = world.getMinHeight();
         int maxY = world.getMaxHeight() - 1;
 
-        // One-time full-chunk index. This is much cheaper than repeating the same
-        // 50k-100k block checks per player. Keep chunk-send indexing disabled if
-        // you want to avoid first-time chunk-load spikes entirely.
         for (int y = minY; y <= maxY; y++) {
             for (int lx = 0; lx < 16; lx++) {
                 for (int lz = 0; lz < 16; lz++) {
@@ -194,6 +245,7 @@ public final class BlockEntityMaskService implements Listener {
             nonTileTargetsByChunk.put(chunkKey, targets);
         }
         indexedNonTileChunks.add(chunkKey);
+        indexingNonTileChunks.remove(chunkKey);
     }
 
     private int applyIndexedNonTileTargets(Player player, ChunkIndexKey chunkKey) {
@@ -394,6 +446,7 @@ public final class BlockEntityMaskService implements Listener {
     public void clearNonTileIndex() {
         nonTileTargetsByChunk.clear();
         indexedNonTileChunks.clear();
+        indexingNonTileChunks.clear();
     }
 
     @EventHandler

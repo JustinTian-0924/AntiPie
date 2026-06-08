@@ -171,6 +171,86 @@ obfuscation:
     - COMPARATOR
     - OBSERVER
 
+
+non-tile-obfuscation:
+  # Fake non-tile functional-block patterns. This does NOT search for real rails
+  # or redstone. It creates client-side fake rail/redstone/piston-like layouts
+  # arranged like player-made bases, so ESP users see many non-tile targets.
+  enabled: true
+
+  # Low frequency; pattern planning is async, main thread only validates and
+  # applies a capped number of block changes.
+  scan-interval-ticks: 40
+
+  # Total persistent fake non-tile blocks per player. These are grouped into
+  # lines/grids/L-shapes/wall faces, not scattered randomly.
+  target-blocks-per-player: 128
+  max-blocks-per-player: 256
+
+  # Each async planning run creates this many new groups. Main thread application
+  # is capped separately to avoid packet and block-change spikes.
+  new-groups-per-scan: 2
+  max-blocks-applied-per-scan: 48
+
+  # Size of each generated group. Example: 8-24 rail/redstone blocks in a line,
+  # several parallel lines, a grid, or a small piston/observer wall.
+  group-min-blocks: 8
+  group-max-blocks: 24
+
+  # Placement range around the player. Keep this similar to ESP/PieChart ranges,
+  # but not too close to normal gameplay.
+  min-distance: 64.0
+  max-distance: 192.0
+  min-y-offset: -56
+  max-y-offset: 32
+
+  # Safer defaults: place fake patterns on/inside solid cover and remove them
+  # when a normal player can see the position.
+  require-solid-real-block: true
+  require-not-visible: true
+  remove-when-visible: true
+
+  # Do not fight with real masks, persistent container decoys, or visible builds.
+  avoid-real-mask-materials: true
+  avoid-existing-masked-or-decoy: true
+
+  fake-materials:
+    - RAIL
+    - POWERED_RAIL
+    - DETECTOR_RAIL
+    - ACTIVATOR_RAIL
+    - REDSTONE_WIRE
+    - REPEATER
+    - COMPARATOR
+    - OBSERVER
+    - PISTON
+    - STICKY_PISTON
+    - TARGET
+    - SCULK_SENSOR
+    - CALIBRATED_SCULK_SENSOR
+    # Brightness
+    - GLOWSTONE
+    - SEA_LANTERN
+    - SHROOMLIGHT
+    - OCHRE_FROGLIGHT
+    - VERDANT_FROGLIGHT
+    - PEARLESCENT_FROGLIGHT
+    - SOUL_SAND
+    - MAGMA_BLOCK
+    - JACK_O_LANTERN
+    - BOOKSHELF
+    - STONE_BUTTON
+    - OAK_BUTTON
+    - SPRUCE_BUTTON
+    - BIRCH_BUTTON
+    - JUNGLE_BUTTON
+    - ACACIA_BUTTON
+    - DARK_OAK_BUTTON
+    - MANGROVE_BUTTON
+    - CHERRY_BUTTON
+    - BAMBOO_BUTTON
+    - CRIMSON_BUTTON
+    - WARPED_BUTTON
 flash-obfuscation:
   # Very short client-side fake block flickers. Designed to confuse ESP users
   # trying to locate real masked blocks by watching boundary appear/disappear.
@@ -322,7 +402,9 @@ block-entities:
   # Non-tile functional blocks are not returned by Chunk#getTileEntities(false),
   # but they still appear in client chunk data and may be useful for PieChart /
   # ESP targeting. AntiPie now scans them with a strict per-scan block budget.
-  scan-non-tile-blocks: true
+  # Real non-tile target detection is still available, but it is expensive.
+  # Recommended default is false when non-tile-obfuscation is enabled.
+  scan-non-tile-blocks: false
   non-tile-scan-radius: 96.0
   non-tile-vertical-radius: 96
 
@@ -338,6 +420,11 @@ block-entities:
   # How often to advance the non-tile chunk scanner for each processed player.
   # This is separate from normal block-entity LOS scans.
   non-tile-scan-interval-ticks: 20
+
+  # Use ChunkSnapshot to move the expensive full-chunk material scan off the
+  # main thread. Bukkit/Paper block access still starts on the main thread,
+  # but the 50k-100k block type checks are done asynchronously.
+  non-tile-async-indexing: true
 
   # How many nearby chunks to scan per non-tile scan. Start with 1; increase to
   # 2 only if you need faster coverage after /antipie reload.
