@@ -38,6 +38,9 @@ public final class AntiPieConfig {
     private long protocolChunkRemaskCooldownTicks;
     private int protocolInitialRemaskRadiusChunks;
     private int protocolInitialRemaskChunksPerTick;
+    private int protocolChunkRemaskChunksPerTick;
+    private String protocolClientRemaskVisibilityMode;
+    private long protocolFullClientRemaskCooldownTicks;
     private boolean protocolRecheckEntityVisibilityOnTrackingPackets;
     private double closeRevealRadius;
     private double maxDistance;
@@ -50,6 +53,7 @@ public final class AntiPieConfig {
     private double nonTileScanRadius;
     private int nonTileVerticalRadius;
     private int nonTileMaxBlocksPerScan;
+    private int pruneMaxBlocksPerScan;
     private boolean targetIndexEnabled;
     private boolean targetIndexIndexNonTileOnEvents;
     private boolean targetIndexForgetUnloadedChunks;
@@ -63,6 +67,7 @@ public final class AntiPieConfig {
     private int asyncOcclusionMaxTargetsPerSnapshot;
     private int asyncOcclusionMaxBlockReadsPerSnapshot;
     private boolean asyncOcclusionUnknownFallbackSync;
+    private boolean asyncConservativeInitialMask;
     private PlaceholderProfile defaultPlaceholderProfile;
     private Map<String, PlaceholderProfile> worldPlaceholderProfiles;
     private Set<EntityType> suppressTypes;
@@ -113,11 +118,14 @@ public final class AntiPieConfig {
         maxPlayersScannedPerTick = Math.max(1, c.getInt("visibility.max-players-scanned-per-tick", 2));
         movementRescanDistance = Math.max(0.0D, c.getDouble("visibility.movement-rescan-distance", 0.75D));
         rotationRescanDegrees = Math.max(0.0D, c.getDouble("visibility.rotation-rescan-degrees", 10.0D));
-        forceRescanIntervalTicks = Math.max(1L, c.getLong("visibility.force-rescan-interval-ticks", 40L));
-        protocolChunkRemaskCooldownTicks = Math.max(0L, c.getLong("protocol.chunk-remask-cooldown-ticks", 8L));
-        protocolInitialRemaskRadiusChunks = c.getInt("protocol.initial-remask-radius-chunks", -1);
+        forceRescanIntervalTicks = Math.max(1L, c.getLong("visibility.force-rescan-interval-ticks", 120L));
+        protocolChunkRemaskCooldownTicks = Math.max(0L, c.getLong("protocol.chunk-remask-cooldown-ticks", 12L));
+        protocolInitialRemaskRadiusChunks = c.getInt("protocol.initial-remask-radius-chunks", 8);
         if (protocolInitialRemaskRadiusChunks >= 0) protocolInitialRemaskRadiusChunks = Math.min(24, protocolInitialRemaskRadiusChunks);
-        protocolInitialRemaskChunksPerTick = Math.max(1, c.getInt("protocol.initial-remask-chunks-per-tick", 8));
+        protocolInitialRemaskChunksPerTick = Math.max(1, c.getInt("protocol.initial-remask-chunks-per-tick", 6));
+        protocolChunkRemaskChunksPerTick = Math.max(1, c.getInt("protocol.chunk-remask-chunks-per-tick", 4));
+        protocolClientRemaskVisibilityMode = c.getString("protocol.client-remask-visibility-mode", "CLOSE_ONLY").toUpperCase(Locale.ROOT);
+        protocolFullClientRemaskCooldownTicks = Math.max(0L, c.getLong("protocol.full-client-remask-cooldown-ticks", 60L));
         protocolRecheckEntityVisibilityOnTrackingPackets = c.getBoolean("protocol.recheck-entity-visibility-on-tracking-packets", false);
         closeRevealRadius = c.getDouble("visibility.close-reveal-radius", 4.0D);
         maxDistance = c.getDouble("visibility.max-distance", 96.0D);
@@ -131,7 +139,8 @@ public final class AntiPieConfig {
         nonTileMaskMaterials = parseMaterialSet("block-entities.non-tile-mask-materials", false);
         nonTileScanRadius = Math.min(maxDistance, Math.max(0.0D, c.getDouble("block-entities.non-tile-scan-radius", 48.0D)));
         nonTileVerticalRadius = Math.max(1, c.getInt("block-entities.non-tile-vertical-radius", 32));
-        nonTileMaxBlocksPerScan = Math.max(0, c.getInt("block-entities.non-tile-max-blocks-per-scan", 4096));
+        nonTileMaxBlocksPerScan = Math.max(0, c.getInt("block-entities.non-tile-max-blocks-per-scan", 2048));
+        pruneMaxBlocksPerScan = Math.max(0, c.getInt("block-entities.prune-max-blocks-per-scan", 256));
 
         targetIndexEnabled = c.getBoolean("target-index.enabled", true);
         targetIndexIndexNonTileOnEvents = c.getBoolean("target-index.index-non-tile-on-block-events", true);
@@ -141,12 +150,13 @@ public final class AntiPieConfig {
         asyncWorkerThreads = parseWorkerThreads(c.getString("async.worker-threads", "auto"));
         asyncMaxQueuedJobs = Math.max(1, c.getInt("async.max-queued-jobs", 64));
         asyncResultMaxAgeMillis = Math.max(50L, c.getLong("async.result-max-age-ms", 500L));
-        asyncMaxSyncLosPerApply = Math.max(32, c.getInt("async.max-sync-los-per-apply", 512));
-        asyncLosEnabled = c.getBoolean("async.async-los", true);
-        asyncOcclusionSnapshotEnabled = c.getBoolean("async.occlusion-snapshot-enabled", true);
+        asyncMaxSyncLosPerApply = Math.max(32, c.getInt("async.max-sync-los-per-apply", 96));
+        asyncLosEnabled = c.getBoolean("async.async-los", false);
+        asyncOcclusionSnapshotEnabled = c.getBoolean("async.occlusion-snapshot-enabled", false);
         asyncOcclusionMaxTargetsPerSnapshot = Math.max(16, c.getInt("async.occlusion-max-targets-per-snapshot", 256));
         asyncOcclusionMaxBlockReadsPerSnapshot = Math.max(1024, c.getInt("async.occlusion-max-block-reads-per-snapshot", 12000));
-        asyncOcclusionUnknownFallbackSync = c.getBoolean("async.occlusion-unknown-fallback-sync", true);
+        asyncOcclusionUnknownFallbackSync = c.getBoolean("async.occlusion-unknown-fallback-sync", false);
+        asyncConservativeInitialMask = c.getBoolean("async.conservative-initial-mask", true);
 
         parsePlaceholderProfiles(c.getConfigurationSection("block-entities.placeholders"));
 
@@ -160,7 +170,7 @@ public final class AntiPieConfig {
         }
 
         obfuscationEnabled = c.getBoolean("obfuscation.enabled", false);
-        obfuscationScanIntervalTicks = Math.max(1L, c.getLong("obfuscation.scan-interval-ticks", 30L));
+        obfuscationScanIntervalTicks = Math.max(1L, c.getLong("obfuscation.scan-interval-ticks", 100L));
         obfuscationTargetDecoysPerPlayer = Math.max(0, c.getInt("obfuscation.target-decoys-per-player", 48));
         obfuscationMaxDecoysPerPlayer = Math.max(0, c.getInt("obfuscation.max-decoys-per-player", 80));
         if (obfuscationMaxDecoysPerPlayer < obfuscationTargetDecoysPerPlayer) {
@@ -371,6 +381,12 @@ public final class AntiPieConfig {
     public long protocolChunkRemaskCooldownTicks() { return protocolChunkRemaskCooldownTicks; }
     public int protocolInitialRemaskRadiusChunks() { return protocolInitialRemaskRadiusChunks; }
     public int protocolInitialRemaskChunksPerTick() { return protocolInitialRemaskChunksPerTick; }
+
+    public int protocolChunkRemaskChunksPerTick() { return protocolChunkRemaskChunksPerTick; }
+    public String protocolClientRemaskVisibilityMode() { return protocolClientRemaskVisibilityMode; }
+    public long protocolFullClientRemaskCooldownTicks() { return protocolFullClientRemaskCooldownTicks; }
+    public int pruneMaxBlocksPerScan() { return pruneMaxBlocksPerScan; }
+    public boolean asyncConservativeInitialMask() { return asyncConservativeInitialMask; }
     public boolean protocolRecheckEntityVisibilityOnTrackingPackets() { return protocolRecheckEntityVisibilityOnTrackingPackets; }
     public double closeRevealRadius() { return closeRevealRadius; }
     public double maxDistance() { return maxDistance; }

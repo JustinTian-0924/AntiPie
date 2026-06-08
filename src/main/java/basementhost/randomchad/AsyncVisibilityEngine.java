@@ -147,8 +147,17 @@ public final class AsyncVisibilityEngine implements AutoCloseable {
             }
 
             // Strict mode or no snapshot available: precise blocker checks still
-            // need the sync Bukkit path.
-            needsSyncLos.add(target.key());
+            // need the sync Bukkit path. To reduce main-thread cost, AntiPie can
+            // conservatively mask previously-unmasked in-view targets first and
+            // reserve expensive sync LOS for targets that are already masked and
+            // may need to be revealed. This favors anti-ESP safety and prevents
+            // newly loaded real blocks from staying visible while waiting for a
+            // LOS budget slot.
+            if (config.conservativeInitialMask() && !target.currentlyMasked()) {
+                toMask.add(target.key());
+            } else {
+                needsSyncLos.add(target.key());
+            }
         }
 
         return new BlockVisibilityPlan(
@@ -226,6 +235,7 @@ public final class AsyncVisibilityEngine implements AutoCloseable {
                              double fieldOfViewDegrees,
                              boolean asyncLosEnabled,
                              boolean occlusionUnknownFallbackSync,
+                             boolean conservativeInitialMask,
                              int looseLosSamplesPerAxis,
                              double looseLosStep) {}
 

@@ -24,8 +24,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class BlockEntityMaskService implements Listener {
@@ -36,6 +39,8 @@ public final class BlockEntityMaskService implements Listener {
     private final Map<UUID, Set<BlockKey>> maskedByPlayer = new ConcurrentHashMap<>();
     private final Map<UUID, ExtraBlockScanCursor> extraBlockCursors = new ConcurrentHashMap<>();
     private final Map<UUID, AtomicInteger> planGenerations = new ConcurrentHashMap<>();
+    private final Map<UUID, ClientChunkRemaskQueue> clientChunkRemaskQueues = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> lastFullClientRemaskMillis = new ConcurrentHashMap<>();
 
     /**
      * Only one async block-visibility job is allowed per player.
@@ -137,6 +142,7 @@ public final class BlockEntityMaskService implements Listener {
                 config.fieldOfViewDegrees(),
                 config.asyncLosEnabled(),
                 config.asyncOcclusionUnknownFallbackSync(),
+                config.asyncConservativeInitialMask(),
                 config.looseLosSamplesPerAxis(),
                 config.looseLosStep()
         );
@@ -268,6 +274,41 @@ public final class BlockEntityMaskService implements Listener {
         }
     }
 
+    private void applyClientChunkRemask(Player player, BlockKey key) {
+        World world = Bukkit.getWorld(key.worldId());
+        if (world == null || !world.equals(player.getWorld())) return;
+        if (!world.isChunkLoaded(key.x() >> 4, key.z() >> 4)) return;
+
+        Block block = key.toLocation(world).getBlock();
+        Material original = block.getType();
+        if (!config.isMaskTarget(original)) {
+            reveal(player, block, key);
+            if (targetIndex != null) targetIndex.removeTarget(block);
+            return;
+        }
+
+        Location eye = player.getEyeLocation();
+        double dx = (key.x() + 0.5D) - eye.getX();
+        double dy = (key.y() + 0.5D) - eye.getY();
+        double dz = (key.z() + 0.5D) - eye.getZ();
+        double close = config.closeRevealRadius();
+        if ((dx * dx + dy * dy + dz * dz) <= close * close) {
+            reveal(player, block, key);
+            return;
+        }
+
+        if ("PRECISE_LOS".equalsIgnoreCase(config.protocolClientRemaskVisibilityMode())) {
+            applyPreciseLos(player, key, true);
+            return;
+        }
+
+        // CLOSE_ONLY default: for client chunk remask, do not spend main-thread
+        // time proving visibility for every target in the chunk. The regular
+        // scanner will reveal line-of-sight targets shortly afterwards. This is
+        // safer for Anti-ESP than leaving the real block in the client chunk.
+        mask(player, block, key, original, true);
+    }
+
     private void maskByKey(Player player, BlockKey key) {
         World world = Bukkit.getWorld(key.worldId());
         if (world == null || !world.equals(player.getWorld())) return;
@@ -310,9 +351,15 @@ public final class BlockEntityMaskService implements Listener {
             // MAP_CHUNK / client remask path: do NOT filter by visibility max-distance.
             // If the server sends a chunk while its containers are outside
             // AntiPie's reveal radius, ESP clients can still learn them unless
-            // we immediately replace them with placeholders.
+            // we immediately replace them with placeholders. The forced client
+            // remask path intentionally avoids full LOS by default; it only
+            // preserves close-reveal blocks and otherwise re-sends placeholders.
             for (WorldTargetIndex.IndexedBlockTarget target : targetIndex.collectChunkTargets(player, chunkX, chunkZ, false)) {
-                applyPreciseLos(player, target.key(), forceResendPlaceholders);
+                if (forceResendPlaceholders) {
+                    applyClientChunkRemask(player, target.key());
+                } else {
+                    applyPreciseLos(player, target.key(), false);
+                }
             }
             return;
         }
@@ -347,6 +394,7 @@ public final class BlockEntityMaskService implements Listener {
 
         World world = player.getWorld();
         Location origin = player.getLocation();
+        double maxDistanceSquared = config.maxDistance() * config.maxDistance();
         int radius = Math.max(1, (int) Math.ceil(config.nonTileScanRadius()));
         int yRadius = Math.max(1, config.nonTileVerticalRadius());
         int minY = Math.max(world.getMinHeight(), origin.getBlockY() - yRadius);
@@ -386,7 +434,9 @@ public final class BlockEntityMaskService implements Listener {
             Block block = world.getBlockAt(x, y, z);
             Material original = block.getType();
             if (!config.nonTileMaskMaterials().contains(original)) continue;
-            if (block.getLocation().distance(origin) > config.maxDistance()) continue;
+            if (((x + 0.5D - origin.getX()) * (x + 0.5D - origin.getX()))
+                    + ((y + 0.5D - origin.getY()) * (y + 0.5D - origin.getY()))
+                    + ((z + 0.5D - origin.getZ()) * (z + 0.5D - origin.getZ())) > maxDistanceSquared) continue;
 
             if (targetIndex != null) targetIndex.addTarget(block);
 
@@ -403,11 +453,19 @@ public final class BlockEntityMaskService implements Listener {
         Set<BlockKey> masked = maskedByPlayer.get(player.getUniqueId());
         if (masked == null || masked.isEmpty()) return;
 
+        int budget = config.pruneMaxBlocksPerScan();
+        if (budget <= 0) return;
+
         World world = player.getWorld();
         UUID worldId = world.getUID();
         Location playerLocation = player.getLocation();
+        double maxPruneDistance = config.maxDistance() + 4.0D;
+        double maxPruneDistanceSquared = maxPruneDistance * maxPruneDistance;
 
-        for (BlockKey key : new HashSet<>(masked)) {
+        int checked = 0;
+        for (BlockKey key : masked) {
+            if (checked++ >= budget) break;
+
             if (!worldId.equals(key.worldId())) {
                 masked.remove(key);
                 continue;
@@ -416,8 +474,10 @@ public final class BlockEntityMaskService implements Listener {
             if (!world.isChunkLoaded(key.x() >> 4, key.z() >> 4)) continue;
 
             Block block = key.toLocation(world).getBlock();
-            double distance = block.getLocation().distance(playerLocation);
-            if (distance > config.maxDistance() + 4.0D) {
+            double dx = (key.x() + 0.5D) - playerLocation.getX();
+            double dy = (key.y() + 0.5D) - playerLocation.getY();
+            double dz = (key.z() + 0.5D) - playerLocation.getZ();
+            if ((dx * dx + dy * dy + dz * dz) > maxPruneDistanceSquared) {
                 // Anti-ESP safety: do not send the real block merely because the
                 // player moved outside the active scan range. The client may still
                 // keep that chunk in memory, and revealing here makes storage ESP
@@ -498,6 +558,8 @@ public final class BlockEntityMaskService implements Listener {
         extraBlockCursors.remove(player.getUniqueId());
         planGenerations.remove(player.getUniqueId());
         inFlightBlockPlans.remove(player.getUniqueId());
+        clientChunkRemaskQueues.remove(player.getUniqueId());
+        lastFullClientRemaskMillis.remove(player.getUniqueId());
         if (keys == null) return;
         for (BlockKey key : keys) {
             World world = Bukkit.getWorld(key.worldId());
@@ -514,6 +576,8 @@ public final class BlockEntityMaskService implements Listener {
         extraBlockCursors.clear();
         planGenerations.clear();
         inFlightBlockPlans.clear();
+        clientChunkRemaskQueues.clear();
+        lastFullClientRemaskMillis.clear();
     }
 
 
@@ -523,49 +587,88 @@ public final class BlockEntityMaskService implements Listener {
      * into an already-loaded storage area. Work is spread over ticks to avoid a
      * join/reload spike.
      */
-    public void scheduleClientChunkRemask(Player player) {
-        if (player == null || !player.isOnline() || !shouldAffect(player)) return;
-        World world = player.getWorld();
-        int radius = config.protocolInitialRemaskRadiusChunks();
-        if (radius < 0) {
-            int revealRadiusChunks = Math.max(1, (int) Math.ceil(config.maxDistance() / 16.0D));
-            int viewDistanceChunks = Math.max(1, plugin.getServer().getViewDistance() + 1);
-            radius = Math.max(revealRadiusChunks, viewDistanceChunks);
-        }
-        radius = Math.max(1, Math.min(24, radius));
+    public void queueClientChunkRemask(UUID playerId, int chunkX, int chunkZ) {
+        if (playerId == null) return;
 
-        int centerX = player.getLocation().getBlockX() >> 4;
-        int centerZ = player.getLocation().getBlockZ() >> 4;
-        List<long[]> chunks = new ArrayList<>();
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                int chunkX = centerX + dx;
-                int chunkZ = centerZ + dz;
-                if (world.isChunkLoaded(chunkX, chunkZ)) {
-                    chunks.add(new long[] { chunkX, chunkZ });
-                }
-            }
+        ClientChunkRemaskQueue queue = clientChunkRemaskQueues.computeIfAbsent(
+                playerId, ignored -> new ClientChunkRemaskQueue()
+        );
+        long packed = packChunk(chunkX, chunkZ);
+        if (queue.queued.add(packed)) {
+            queue.queue.add(packed);
         }
-        if (chunks.isEmpty()) return;
 
-        UUID playerId = player.getUniqueId();
-        int perTick = Math.max(1, config.protocolInitialRemaskChunksPerTick());
+        if (!queue.scheduled.compareAndSet(false, true)) return;
+
         new BukkitRunnable() {
             @Override
             public void run() {
                 Player current = Bukkit.getPlayer(playerId);
                 if (current == null || !current.isOnline() || !shouldAffect(current)) {
+                    clientChunkRemaskQueues.remove(playerId);
                     cancel();
                     return;
                 }
-                for (int i = 0; i < perTick && !chunks.isEmpty(); i++) {
-                    long[] pair = chunks.remove(chunks.size() - 1);
-                    remaskChunkForClient(current, (int) pair[0], (int) pair[1]);
+
+                int perTick = Math.max(1, config.protocolChunkRemaskChunksPerTick());
+                int processed = 0;
+                while (processed < perTick) {
+                    Long next = queue.queue.poll();
+                    if (next == null) break;
+                    queue.queued.remove(next);
+                    remaskChunkForClient(current, unpackChunkX(next), unpackChunkZ(next));
+                    processed++;
                 }
-                if (chunks.isEmpty()) cancel();
+
+                if (queue.queue.isEmpty()) {
+                    queue.scheduled.set(false);
+                    if (queue.queue.isEmpty() || !queue.scheduled.compareAndSet(false, true)) {
+                        cancel();
+                    }
+                }
             }
         }.runTaskTimer(plugin, 1L, 1L);
     }
+
+    /**
+     * Re-apply masking around a player for chunks that may already be present
+     * on the client, for example after /antipie reload or when the player joins
+     * into an already-loaded storage area. This now feeds the shared per-player
+     * chunk remask queue instead of starting an independent full-radius task.
+     */
+    public void scheduleClientChunkRemask(Player player) {
+        if (player == null || !player.isOnline() || !shouldAffect(player)) return;
+
+        long cooldownMillis = config.protocolFullClientRemaskCooldownTicks() * 50L;
+        long now = System.currentTimeMillis();
+        Long last = lastFullClientRemaskMillis.get(player.getUniqueId());
+        if (cooldownMillis > 0L && last != null && now - last < cooldownMillis) return;
+        lastFullClientRemaskMillis.put(player.getUniqueId(), now);
+
+        World world = player.getWorld();
+        int radius = config.protocolInitialRemaskRadiusChunks();
+        if (radius < 0) {
+            // Keep auto mode bounded by view distance, not max-distance. max-distance
+            // may be very large for visibility checks and can accidentally request
+            // hundreds of chunks per player on join/reload.
+            radius = Math.max(1, plugin.getServer().getViewDistance() + 1);
+        }
+        radius = Math.max(1, Math.min(16, radius));
+
+        int centerX = player.getLocation().getBlockX() >> 4;
+        int centerZ = player.getLocation().getBlockZ() >> 4;
+        UUID playerId = player.getUniqueId();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                int chunkX = centerX + dx;
+                int chunkZ = centerZ + dz;
+                if (world.isChunkLoaded(chunkX, chunkZ)) {
+                    queueClientChunkRemask(playerId, chunkX, chunkZ);
+                }
+            }
+        }
+    }
+
 
     public void scheduleClientChunkRemaskForAll() {
         for (Player player : Bukkit.getOnlinePlayers()) {
@@ -587,7 +690,6 @@ public final class BlockEntityMaskService implements Listener {
         plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
             Player player = Bukkit.getPlayer(playerId);
             if (player == null || !player.isOnline()) return;
-            scan(player);
             scheduleClientChunkRemask(player);
         }, delayTicks);
     }
@@ -598,6 +700,8 @@ public final class BlockEntityMaskService implements Listener {
         extraBlockCursors.remove(event.getPlayer().getUniqueId());
         planGenerations.remove(event.getPlayer().getUniqueId());
         inFlightBlockPlans.remove(event.getPlayer().getUniqueId());
+        clientChunkRemaskQueues.remove(event.getPlayer().getUniqueId());
+        lastFullClientRemaskMillis.remove(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
@@ -605,6 +709,24 @@ public final class BlockEntityMaskService implements Listener {
         revealAllFor(event.getPlayer());
         scheduleJoinRemask(event.getPlayer().getUniqueId(), 5L);
         scheduleJoinRemask(event.getPlayer().getUniqueId(), 30L);
+    }
+
+    private static long packChunk(int chunkX, int chunkZ) {
+        return (((long) chunkX) << 32) ^ (chunkZ & 0xffffffffL);
+    }
+
+    private static int unpackChunkX(long packed) {
+        return (int) (packed >> 32);
+    }
+
+    private static int unpackChunkZ(long packed) {
+        return (int) packed;
+    }
+
+    private static final class ClientChunkRemaskQueue {
+        private final Queue<Long> queue = new ConcurrentLinkedQueue<>();
+        private final Set<Long> queued = ConcurrentHashMap.newKeySet();
+        private final AtomicBoolean scheduled = new AtomicBoolean(false);
     }
 
     private static final class ExtraBlockScanCursor {

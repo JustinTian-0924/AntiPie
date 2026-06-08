@@ -107,10 +107,11 @@ public final class ProtocolMaskService {
                 if (chunkX == null || chunkZ == null) return;
                 if (!shouldScheduleChunkRemask(viewer, chunkX, chunkZ)) return;
 
-                Bukkit.getScheduler().runTask(plugin, () -> {
-                    if (!viewer.isOnline()) return;
-                    blockEntityMaskService.remaskChunkForClient(viewer, chunkX, chunkZ);
-                });
+                // Do not schedule one heavy Bukkit task per MAP_CHUNK packet.
+                // Queue it into BlockEntityMaskService's per-player chunk remask
+                // worker; that worker coalesces duplicate chunks and processes a
+                // small number per tick on the server thread.
+                blockEntityMaskService.queueClientChunkRemask(viewer.getUniqueId(), chunkX, chunkZ);
             }
         };
         protocolManager.addPacketListener(mapChunkListener);

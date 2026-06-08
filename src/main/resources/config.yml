@@ -42,8 +42,13 @@ async:
   occlusion-unknown-fallback-sync: false
 
   # Upper bound for precise main-thread LOS checks produced by one async plan.
-  # This now only handles incomplete snapshot paths, strict mode, or budget overflow.
-  max-sync-los-per-apply: 128
+  # Lower values reduce main-thread spikes; visible targets may reveal one scan later.
+  max-sync-los-per-apply: 96
+
+  # Main-thread reduction mode: newly seen in-view targets are masked first, and
+  # precise LOS is reserved mostly for already-masked targets that might need to
+  # reveal. This favors Anti-ESP safety over instant distant reveal.
+  conservative-initial-mask: true
 
 visibility:
   # Legacy fallback. New versions use separate block/entity intervals below.
@@ -67,8 +72,9 @@ visibility:
   rotation-rescan-degrees: 10.0
 
   # Safety rescan even if the player is standing still. Prevents stale states
-  # after nearby block/entity changes. 40 ticks = 2 seconds.
-  force-rescan-interval-ticks: 40
+  # after nearby block/entity changes. Keep this relatively high; movement/rotation
+  # already triggers scans. 120 ticks = 6 seconds.
+  force-rescan-interval-ticks: 120
 
   # Anything this close is always revealed, even without line of sight.
   close-reveal-radius: 6.0
@@ -112,13 +118,28 @@ protocol:
   # Prevent repeated remask scans for the same player+chunk during chunk resend bursts.
   # 8 ticks is a good compromise: newly loaded chunks are still masked quickly,
   # but ProtocolLib will not trigger repeated scanChunk calls for the same chunk.
-  chunk-remask-cooldown-ticks: 8
+  chunk-remask-cooldown-ticks: 12
+
+  # MAP_CHUNK remasks are now coalesced into a per-player queue instead of one
+  # heavy task per chunk packet. This controls how many queued chunks are remasked
+  # per player per tick.
+  chunk-remask-chunks-per-tick: 4
+
+  # Client chunk remask should be cheap and security-first. CLOSE_ONLY means:
+  # keep close blocks real, but force placeholders for everything else and let
+  # the normal scanner reveal LOS targets later. PRECISE_LOS restores the older,
+  # heavier behavior.
+  client-remask-visibility-mode: CLOSE_ONLY
 
   # On join/reload, re-apply placeholders to chunks that may already be present
-  # on the client. -1 = auto: max(server view-distance + 1, max-distance / 16).
-  # This is spread over multiple ticks, so it should not create a large spike.
-  initial-remask-radius-chunks: -1
-  initial-remask-chunks-per-tick: 8
+  # on the client. Fixed radius is safer for performance than deriving this from
+  # max-distance. Use 8-10 for most servers.
+  initial-remask-radius-chunks: 8
+  initial-remask-chunks-per-tick: 6
+
+  # Prevent join/reload/world-change remask waves from stacking on top of each
+  # other. MAP_CHUNK remasks still queue normally.
+  full-client-remask-cooldown-ticks: 60
 
   # Cancel BlockEntity NBT packets while the block is masked.
   # This protects against clients learning hidden chest/spawner/etc data after chunk load.
@@ -145,7 +166,7 @@ obfuscation:
 
   # Separate low-frequency scan. It is processed through the same round-robin
   # player budget, so it should not create large spikes.
-  scan-interval-ticks: 30
+  scan-interval-ticks: 100
 
   # Keep a moderate amount of fake blocks per player. More decoys = stronger noise
   # but more block-change packets and more maintenance work.
@@ -162,11 +183,11 @@ obfuscation:
 
   # Decoys are placed in an annulus around the player, not right next to them.
   min-distance: 16.0
-  max-distance: 96.0
+  max-distance: 144.0
 
   # Vertical search range relative to the player's current Y.
-  min-y-offset: -24
-  max-y-offset: 24
+  min-y-offset: -56
+  max-y-offset: 56
 
   # Safer default: place fake blocks over existing solid, occluding server blocks
   # only. This avoids fake containers appearing in open air if visibility checks
@@ -301,7 +322,12 @@ block-entities:
   scan-non-tile-blocks: true
   non-tile-scan-radius: 48.0
   non-tile-vertical-radius: 32
-  non-tile-max-blocks-per-scan: 4096
+  non-tile-max-blocks-per-scan: 2048
+
+  # Bound how many already-masked blocks are rechecked per player scan. The old
+  # full prune could grow expensive after a player walked through many bases,
+  # because AntiPie intentionally keeps far placeholders instead of revealing them.
+  prune-max-blocks-per-scan: 256
   non-tile-mask-materials:
     # Rails / minecart infrastructure
     - RAIL
