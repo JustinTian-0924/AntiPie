@@ -10,7 +10,8 @@
       <change beforePath="$PROJECT_DIR$/src/main/java/basementhost/randomchad/AntiPieConfig.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/basementhost/randomchad/AntiPieConfig.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/main/java/basementhost/randomchad/AsyncVisibilityEngine.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/basementhost/randomchad/AsyncVisibilityEngine.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/main/java/basementhost/randomchad/BlockEntityMaskService.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/basementhost/randomchad/BlockEntityMaskService.java" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/src/main/java/basementhost/randomchad/ProtocolMaskService.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/basementhost/randomchad/ProtocolMaskService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/basementhost/randomchad/DecoyBlockService.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/basementhost/randomchad/DecoyBlockService.java" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/src/main/java/basementhost/randomchad/WorldTargetIndex.java" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/java/basementhost/randomchad/WorldTargetIndex.java" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/main/resources/config.yml" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/resources/config.yml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/src/main/resources/plugin.yml" beforeDir="false" afterPath="$PROJECT_DIR$/src/main/resources/plugin.yml" afterDir="false" />
     </list>

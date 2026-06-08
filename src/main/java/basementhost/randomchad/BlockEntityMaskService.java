@@ -122,6 +122,8 @@ public final class BlockEntityMaskService implements Listener {
                     target.centerX(),
                     target.centerY(),
                     target.centerZ(),
+                    target.material(),
+                    target.nonTileTarget(),
                     maskedSnapshot.contains(target.key())
             ));
         }
@@ -144,7 +146,10 @@ public final class BlockEntityMaskService implements Listener {
                 config.asyncOcclusionUnknownFallbackSync(),
                 config.asyncConservativeInitialMask(),
                 config.looseLosSamplesPerAxis(),
-                config.looseLosStep()
+                config.looseLosStep(),
+                config.nonTileVisibilityMode(),
+                config.nonTileRevealHorizontalRadius(),
+                config.nonTileRevealVerticalRadius()
         );
 
         // Stage 2: build a bounded occlusion snapshot on the server thread. The
@@ -261,14 +266,24 @@ public final class BlockEntityMaskService implements Listener {
         if (!world.isChunkLoaded(key.x() >> 4, key.z() >> 4)) return;
 
         Block block = key.toLocation(world).getBlock();
-        if (!config.isMaskTarget(block.getType())) {
+        Material original = block.getType();
+        if (!config.isMaskTarget(original)) {
             reveal(player, block, key);
             if (targetIndex != null) targetIndex.removeTarget(block);
             return;
         }
 
+        if (isNonTileDistanceOnly(original)) {
+            if (shouldMaskNonTileDistanceOnly(player, key)) {
+                mask(player, block, key, original, forceResendPlaceholders);
+            } else {
+                reveal(player, block, key);
+            }
+            return;
+        }
+
         if (shouldMask(player, block)) {
-            mask(player, block, key, block.getType(), forceResendPlaceholders);
+            mask(player, block, key, original, forceResendPlaceholders);
         } else {
             reveal(player, block, key);
         }
@@ -284,6 +299,15 @@ public final class BlockEntityMaskService implements Listener {
         if (!config.isMaskTarget(original)) {
             reveal(player, block, key);
             if (targetIndex != null) targetIndex.removeTarget(block);
+            return;
+        }
+
+        if (isNonTileDistanceOnly(original)) {
+            if (shouldMaskNonTileDistanceOnly(player, key)) {
+                mask(player, block, key, original, true);
+            } else {
+                reveal(player, block, key);
+            }
             return;
         }
 
@@ -319,6 +343,10 @@ public final class BlockEntityMaskService implements Listener {
         if (!config.isMaskTarget(original)) {
             reveal(player, block, key);
             if (targetIndex != null) targetIndex.removeTarget(block);
+            return;
+        }
+        if (isNonTileDistanceOnly(original) && !shouldMaskNonTileDistanceOnly(player, key)) {
+            reveal(player, block, key);
             return;
         }
         mask(player, block, key, original, false);
@@ -434,14 +462,16 @@ public final class BlockEntityMaskService implements Listener {
             Block block = world.getBlockAt(x, y, z);
             Material original = block.getType();
             if (!config.nonTileMaskMaterials().contains(original)) continue;
-            if (((x + 0.5D - origin.getX()) * (x + 0.5D - origin.getX()))
+            boolean distanceOnlyNonTile = isNonTileDistanceOnly(original);
+            if (!distanceOnlyNonTile && (((x + 0.5D - origin.getX()) * (x + 0.5D - origin.getX()))
                     + ((y + 0.5D - origin.getY()) * (y + 0.5D - origin.getY()))
-                    + ((z + 0.5D - origin.getZ()) * (z + 0.5D - origin.getZ())) > maxDistanceSquared) continue;
+                    + ((z + 0.5D - origin.getZ()) * (z + 0.5D - origin.getZ())) > maxDistanceSquared)) continue;
 
             if (targetIndex != null) targetIndex.addTarget(block);
 
             BlockKey key = BlockKey.of(block);
-            if (shouldMask(player, block)) {
+            boolean shouldMask = distanceOnlyNonTile ? shouldMaskNonTileDistanceOnly(player, key) : shouldMask(player, block);
+            if (shouldMask) {
                 mask(player, block, key, original);
             } else {
                 reveal(player, block, key);
@@ -486,16 +516,59 @@ public final class BlockEntityMaskService implements Listener {
                 continue;
             }
 
-            if (!config.isMaskTarget(block.getType())) {
+            Material type = block.getType();
+            if (!config.isMaskTarget(type)) {
                 reveal(player, block, key);
                 if (targetIndex != null) targetIndex.removeTarget(block);
                 continue;
             }
 
-            if (!shouldMask(player, block)) {
+            // Prune is a maintenance path, not a visibility solver. Avoid full
+            // LOS here; regular scans handle line-of-sight reveal. Only apply
+            // cheap forced-reveal rules.
+            if (isCloseReveal(player, key) || (isNonTileDistanceOnly(type) && !shouldMaskNonTileDistanceOnly(player, key))) {
                 reveal(player, block, key);
             }
         }
+    }
+
+    private boolean isNonTileDistanceOnly(Material material) {
+        return material != null
+                && config.nonTileMaskMaterials().contains(material)
+                && "DISTANCE_ONLY".equalsIgnoreCase(config.nonTileVisibilityMode());
+    }
+
+    private boolean shouldMaskNonTileDistanceOnly(Player player, BlockKey key) {
+        return !isNonTileDistanceVisible(player, key);
+    }
+
+    private boolean isNonTileDistanceVisible(Player player, BlockKey key) {
+        if (player == null || key == null) return false;
+        if (!player.getWorld().getUID().equals(key.worldId())) return false;
+
+        // Keep the normal close reveal safety net. This prevents nearby rails,
+        // redstone, buttons, etc. from flickering as placeholders.
+        if (isCloseReveal(player, key)) return true;
+
+        Location loc = player.getLocation();
+        double dx = (key.x() + 0.5D) - loc.getX();
+        double dz = (key.z() + 0.5D) - loc.getZ();
+        double horizontal = config.nonTileRevealHorizontalRadius();
+        if ((dx * dx + dz * dz) > horizontal * horizontal) return false;
+
+        double dy = Math.abs((key.y() + 0.5D) - loc.getY());
+        return dy <= config.nonTileRevealVerticalRadius();
+    }
+
+    private boolean isCloseReveal(Player player, BlockKey key) {
+        if (player == null || key == null) return false;
+        if (!player.getWorld().getUID().equals(key.worldId())) return false;
+        Location eye = player.getEyeLocation();
+        double dx = (key.x() + 0.5D) - eye.getX();
+        double dy = (key.y() + 0.5D) - eye.getY();
+        double dz = (key.z() + 0.5D) - eye.getZ();
+        double close = config.closeRevealRadius();
+        return (dx * dx + dy * dy + dz * dz) <= close * close;
     }
 
     public boolean shouldMask(Player player, Location blockCenter) {
@@ -506,7 +579,9 @@ public final class BlockEntityMaskService implements Listener {
     public boolean shouldMask(Player player, Block block) {
         if (!shouldAffect(player)) return false;
         if (block == null || !player.getWorld().equals(block.getWorld())) return false;
-        if (!config.isMaskTarget(block.getType())) return false;
+        Material type = block.getType();
+        if (!config.isMaskTarget(type)) return false;
+        if (isNonTileDistanceOnly(type)) return shouldMaskNonTileDistanceOnly(player, BlockKey.of(block));
         return !VisibilityUtil.visibleToBlock(player, block, config);
     }
 

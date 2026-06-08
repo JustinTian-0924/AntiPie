@@ -19,26 +19,24 @@ import org.bukkit.plugin.Plugin;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Main-thread world target index.
  *
- * This component reduces repeated chunk scans. The expensive Bukkit world reads
- * still happen on the server thread, but they happen when a chunk is first seen
- * or when a target block is placed/broken, not on every per-player visibility
- * scan.
+ * Stores the material that caused a block to be indexed. This lets the async
+ * planner treat non-tile targets with cheap distance-only logic without reading
+ * every indexed block again on each player scan.
  */
 public final class WorldTargetIndex implements Listener {
     private final Plugin plugin;
     private final AntiPieConfig config;
-    private final Map<ChunkKey, Set<BlockKey>> targetsByChunk = new ConcurrentHashMap<>();
-    private final Set<ChunkKey> indexedChunks = ConcurrentHashMap.newKeySet();
+    private final Map<ChunkKey, Map<BlockKey, Material>> targetsByChunk = new ConcurrentHashMap<>();
+    private final java.util.Set<ChunkKey> indexedChunks = ConcurrentHashMap.newKeySet();
 
     public WorldTargetIndex(Plugin plugin, AntiPieConfig config) {
         this.plugin = plugin;
@@ -70,17 +68,21 @@ public final class WorldTargetIndex implements Listener {
 
                 ChunkKey chunkKey = ChunkKey.of(world, chunkX, chunkZ);
                 ensureChunkIndexed(world, chunkX, chunkZ);
-                Set<BlockKey> keys = targetsByChunk.get(chunkKey);
+                Map<BlockKey, Material> keys = targetsByChunk.get(chunkKey);
                 if (keys == null || keys.isEmpty()) continue;
 
-                for (BlockKey key : keys) {
+                for (Map.Entry<BlockKey, Material> entry : keys.entrySet()) {
+                    BlockKey key = entry.getKey();
                     if (!worldId.equals(key.worldId())) continue;
                     double tx = key.x() + 0.5D;
                     double ty = key.y() + 0.5D;
                     double tz = key.z() + 0.5D;
                     double distSq = squaredDistance(px, py, pz, tx, ty, tz);
                     if (distSq > maxDistanceSquared) continue;
-                    result.add(new IndexedBlockTarget(key, tx, ty, tz));
+                    Material material = entry.getValue();
+                    result.add(new IndexedBlockTarget(
+                            key, tx, ty, tz, material, config.nonTileMaskMaterials().contains(material)
+                    ));
                 }
             }
         }
@@ -108,7 +110,7 @@ public final class WorldTargetIndex implements Listener {
         if (!world.isChunkLoaded(chunkX, chunkZ)) return Collections.emptyList();
 
         ensureChunkIndexed(world, chunkX, chunkZ);
-        Set<BlockKey> keys = targetsByChunk.get(ChunkKey.of(world, chunkX, chunkZ));
+        Map<BlockKey, Material> keys = targetsByChunk.get(ChunkKey.of(world, chunkX, chunkZ));
         if (keys == null || keys.isEmpty()) return Collections.emptyList();
 
         UUID worldId = world.getUID();
@@ -118,13 +120,17 @@ public final class WorldTargetIndex implements Listener {
         double pz = player.getLocation().getZ();
         List<IndexedBlockTarget> result = new ArrayList<>();
 
-        for (BlockKey key : keys) {
+        for (Map.Entry<BlockKey, Material> entry : keys.entrySet()) {
+            BlockKey key = entry.getKey();
             if (!worldId.equals(key.worldId())) continue;
             double tx = key.x() + 0.5D;
             double ty = key.y() + 0.5D;
             double tz = key.z() + 0.5D;
             if (applyMaxDistanceFilter && squaredDistance(px, py, pz, tx, ty, tz) > maxDistanceSquared) continue;
-            result.add(new IndexedBlockTarget(key, tx, ty, tz));
+            Material material = entry.getValue();
+            result.add(new IndexedBlockTarget(
+                    key, tx, ty, tz, material, config.nonTileMaskMaterials().contains(material)
+            ));
         }
         return result;
     }
@@ -160,44 +166,44 @@ public final class WorldTargetIndex implements Listener {
         if (!config.worldAllowed(world)) return;
 
         ChunkKey chunkKey = ChunkKey.of(world, chunk.getX(), chunk.getZ());
-        Set<BlockKey> found = new HashSet<>();
-        Set<BlockKey> existing = targetsByChunk.get(chunkKey);
+        Map<BlockKey, Material> found = new HashMap<>();
+        Map<BlockKey, Material> existing = targetsByChunk.get(chunkKey);
         if (existing != null) {
-            for (BlockKey key : existing) {
+            for (BlockKey key : existing.keySet()) {
                 Block block = key.toLocation(world).getBlock();
-                if (config.isMaskTarget(block.getType())) found.add(key);
+                Material type = block.getType();
+                if (config.isMaskTarget(type)) found.put(key, type);
             }
         }
 
         for (BlockState state : chunk.getTileEntities(false)) {
             Material type = state.getType();
             if (config.isMaskTarget(type)) {
-                found.add(BlockKey.of(state.getBlock()));
+                found.put(BlockKey.of(state.getBlock()), type);
             }
         }
 
-        // Existing redstone/rail/workstation blocks are still handled by the
-        // old budgeted non-tile scanner. This index tracks newly placed non-tile
-        // targets through BlockPlaceEvent to avoid expensive full chunk sweeps.
-        targetsByChunk.put(chunkKey, ConcurrentHashMap.newKeySet());
-        targetsByChunk.get(chunkKey).addAll(found);
+        Map<BlockKey, Material> stored = new ConcurrentHashMap<>();
+        stored.putAll(found);
+        targetsByChunk.put(chunkKey, stored);
         indexedChunks.add(chunkKey);
     }
 
     public void addTarget(Block block) {
         if (block == null || !config.targetIndexEnabled()) return;
         if (!config.worldAllowed(block.getWorld())) return;
-        if (!config.isMaskTarget(block.getType())) return;
-        if (config.nonTileMaskMaterials().contains(block.getType()) && !config.targetIndexIndexNonTileOnEvents()) return;
+        Material type = block.getType();
+        if (!config.isMaskTarget(type)) return;
+        if (config.nonTileMaskMaterials().contains(type) && !config.targetIndexIndexNonTileOnEvents()) return;
 
         ChunkKey chunkKey = ChunkKey.of(block.getWorld(), block.getX() >> 4, block.getZ() >> 4);
-        targetsByChunk.computeIfAbsent(chunkKey, ignored -> ConcurrentHashMap.newKeySet()).add(BlockKey.of(block));
+        targetsByChunk.computeIfAbsent(chunkKey, ignored -> new ConcurrentHashMap<>()).put(BlockKey.of(block), type);
     }
 
     public void removeTarget(Block block) {
         if (block == null) return;
         ChunkKey chunkKey = ChunkKey.of(block.getWorld(), block.getX() >> 4, block.getZ() >> 4);
-        Set<BlockKey> keys = targetsByChunk.get(chunkKey);
+        Map<BlockKey, Material> keys = targetsByChunk.get(chunkKey);
         if (keys != null) keys.remove(BlockKey.of(block));
     }
 
@@ -243,5 +249,10 @@ public final class WorldTargetIndex implements Listener {
         for (Block block : event.blockList()) removeTarget(block);
     }
 
-    public record IndexedBlockTarget(BlockKey key, double centerX, double centerY, double centerZ) {}
+    public record IndexedBlockTarget(BlockKey key,
+                                     double centerX,
+                                     double centerY,
+                                     double centerZ,
+                                     Material material,
+                                     boolean nonTileTarget) {}
 }

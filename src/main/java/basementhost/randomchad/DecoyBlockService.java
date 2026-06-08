@@ -60,12 +60,17 @@ public final class DecoyBlockService implements Listener {
                 player.getUniqueId(), ignored -> new ConcurrentHashMap<>()
         );
 
-        pruneInvalidDecoys(player, decoys);
+        VisibilityBudget budget = new VisibilityBudget(
+                config.obfuscationMaxExistingLosChecksPerScan(),
+                config.obfuscationMaxNewLosChecksPerScan()
+        );
+
+        pruneInvalidDecoys(player, decoys, budget);
         trimToMax(player, decoys);
-        fillDecoys(player, decoys);
+        fillDecoys(player, decoys, budget);
     }
 
-    private void pruneInvalidDecoys(Player player, Map<BlockKey, Material> decoys) {
+    private void pruneInvalidDecoys(Player player, Map<BlockKey, Material> decoys, VisibilityBudget budget) {
         if (decoys.isEmpty()) return;
 
         World world = player.getWorld();
@@ -79,7 +84,7 @@ public final class DecoyBlockService implements Listener {
             }
 
             Block block = key.toLocation(world).getBlock();
-            if (!isValidExistingDecoy(player, block)) {
+            if (!isValidExistingDecoy(player, block, budget)) {
                 reveal(player, block);
                 iterator.remove();
             }
@@ -101,7 +106,7 @@ public final class DecoyBlockService implements Listener {
         }
     }
 
-    private void fillDecoys(Player player, Map<BlockKey, Material> decoys) {
+    private void fillDecoys(Player player, Map<BlockKey, Material> decoys, VisibilityBudget budget) {
         int target = Math.min(config.obfuscationTargetDecoysPerPlayer(), config.obfuscationMaxDecoysPerPlayer());
         if (decoys.size() >= target) return;
 
@@ -114,7 +119,7 @@ public final class DecoyBlockService implements Listener {
 
         while (placed < need && attempts < maxAttempts) {
             attempts++;
-            Block block = randomCandidateBlock(player);
+            Block block = randomCandidateBlock(player, budget);
             if (block == null) continue;
 
             BlockKey key = BlockKey.of(block);
@@ -134,7 +139,7 @@ public final class DecoyBlockService implements Listener {
         }
     }
 
-    private Block randomCandidateBlock(Player player) {
+    private Block randomCandidateBlock(Player player, VisibilityBudget budget) {
         World world = player.getWorld();
         Location origin = player.getLocation();
         ThreadLocalRandom random = ThreadLocalRandom.current();
@@ -159,19 +164,64 @@ public final class DecoyBlockService implements Listener {
         if (!world.isChunkLoaded(chunkX, chunkZ)) return null;
 
         Block block = world.getBlockAt(x, y, z);
-        if (!isValidNewDecoy(player, block)) return null;
+        if (!isValidNewDecoy(player, block, budget)) return null;
         return block;
     }
 
-    private boolean isValidNewDecoy(Player player, Block block) {
+    private boolean isValidNewDecoy(Player player, Block block, VisibilityBudget budget) {
         if (!isBasicValidTarget(player, block)) return false;
-        if (config.obfuscationRequireNotVisible() && VisibilityUtil.visibleToBlock(player, block, config)) return false;
-        return true;
+        if (!config.obfuscationRequireNotVisible()) return true;
+
+        // Cheap FOV precheck: candidates outside the player's view cone are
+        // treated as not visible without running full block LOS. This is safe
+        // enough for decoy generation and saves most VisibilityUtil calls.
+        if (config.obfuscationCheapFovBeforeLos() && definitelyOutsideViewCone(player, block)) return true;
+
+        if (!budget.tryUseNewLos()) return false;
+        return !VisibilityUtil.visibleToBlock(player, block, config);
     }
 
-    private boolean isValidExistingDecoy(Player player, Block block) {
+    private boolean isValidExistingDecoy(Player player, Block block, VisibilityBudget budget) {
         if (!isBasicValidTarget(player, block)) return false;
-        return !config.obfuscationRemoveWhenVisible() || !VisibilityUtil.visibleToBlock(player, block, config);
+        if (!config.obfuscationRemoveWhenVisible()) return true;
+
+        // Always remove very close decoys with a cheap distance check. Close fake
+        // blocks are much more noticeable to normal players.
+        if (isCloseToPlayer(player, block, config.closeRevealRadius())) return false;
+
+        if (config.obfuscationCheapFovBeforeLos() && definitelyOutsideViewCone(player, block)) return true;
+
+        // Existing decoys may stay until the next maintenance pass if the LOS
+        // budget is exhausted. This trades a rare lingering fake block for lower
+        // main-thread cost; new decoys are stricter and are skipped instead.
+        if (!budget.tryUseExistingLos()) return true;
+        return !VisibilityUtil.visibleToBlock(player, block, config);
+    }
+
+    private boolean definitelyOutsideViewCone(Player player, Block block) {
+        Location eye = player.getEyeLocation();
+        Location center = block.getLocation().toCenterLocation();
+        double dx = center.getX() - eye.getX();
+        double dy = center.getY() - eye.getY();
+        double dz = center.getZ() - eye.getZ();
+        double lenSq = dx * dx + dy * dy + dz * dz;
+        if (lenSq <= 0.000001D) return false;
+
+        double invLen = 1.0D / Math.sqrt(lenSq);
+        org.bukkit.util.Vector dir = eye.getDirection();
+        double dot = (dx * invLen * dir.getX()) + (dy * invLen * dir.getY()) + (dz * invLen * dir.getZ());
+        double threshold = Math.cos(Math.toRadians(Math.max(1.0D, config.fieldOfViewDegrees()) * 0.5D));
+        return dot < threshold;
+    }
+
+    private boolean isCloseToPlayer(Player player, Block block, double radius) {
+        if (radius <= 0.0D) return false;
+        Location eye = player.getEyeLocation();
+        Location center = block.getLocation().toCenterLocation();
+        double dx = center.getX() - eye.getX();
+        double dy = center.getY() - eye.getY();
+        double dz = center.getZ() - eye.getZ();
+        return (dx * dx + dy * dy + dz * dz) <= radius * radius;
     }
 
     private boolean isBasicValidTarget(Player player, Block block) {
@@ -253,4 +303,26 @@ public final class DecoyBlockService implements Listener {
     public void onWorldChange(PlayerChangedWorldEvent event) {
         decoysByPlayer.remove(event.getPlayer().getUniqueId());
     }
+    private static final class VisibilityBudget {
+        private int existingLosRemaining;
+        private int newLosRemaining;
+
+        private VisibilityBudget(int existingLosRemaining, int newLosRemaining) {
+            this.existingLosRemaining = Math.max(0, existingLosRemaining);
+            this.newLosRemaining = Math.max(0, newLosRemaining);
+        }
+
+        private boolean tryUseExistingLos() {
+            if (existingLosRemaining <= 0) return false;
+            existingLosRemaining--;
+            return true;
+        }
+
+        private boolean tryUseNewLos() {
+            if (newLosRemaining <= 0) return false;
+            newLosRemaining--;
+            return true;
+        }
+    }
+
 }

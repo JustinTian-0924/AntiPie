@@ -1,5 +1,6 @@
 package basementhost.randomchad;
 
+import org.bukkit.Material;
 import org.bukkit.plugin.Plugin;
 
 import java.util.Collections;
@@ -104,6 +105,15 @@ public final class AsyncVisibilityEngine implements AutoCloseable {
                 continue;
             }
 
+            if (target.nonTileTarget() && "DISTANCE_ONLY".equalsIgnoreCase(config.nonTileVisibilityMode())) {
+                if (nonTileDistanceVisible(player, target, config)) {
+                    if (target.currentlyMasked()) toReveal.add(target.key());
+                } else if (!target.currentlyMasked()) {
+                    toMask.add(target.key());
+                }
+                continue;
+            }
+
             if (distSq > maxSq) {
                 // Anti-ESP safety: out-of-range does not mean visible. Do not
                 // reveal real block states just because the player stepped outside
@@ -173,6 +183,16 @@ public final class AsyncVisibilityEngine implements AutoCloseable {
         );
     }
 
+    private static boolean nonTileDistanceVisible(PlayerSnapshot player, BlockTargetSnapshot target, ScanConfig config) {
+        double dx = target.centerX() - player.eyeX();
+        double dz = target.centerZ() - player.eyeZ();
+        double horizontal = config.nonTileRevealHorizontalRadius();
+        if ((dx * dx + dz * dz) > horizontal * horizontal) return false;
+
+        double vertical = Math.abs(target.centerY() - player.eyeY());
+        return vertical <= config.nonTileRevealVerticalRadius();
+    }
+
     private static boolean canUseAsyncLos(PlayerSnapshot player, ScanConfig config, OcclusionSnapshot snapshot) {
         return config.asyncLosEnabled()
                 && snapshot != null
@@ -226,6 +246,8 @@ public final class AsyncVisibilityEngine implements AutoCloseable {
 
     public record BlockTargetSnapshot(BlockKey key,
                                       double centerX, double centerY, double centerZ,
+                                      Material material,
+                                      boolean nonTileTarget,
                                       boolean currentlyMasked) {}
 
     public record ScanConfig(boolean useLineOfSight,
@@ -237,7 +259,10 @@ public final class AsyncVisibilityEngine implements AutoCloseable {
                              boolean occlusionUnknownFallbackSync,
                              boolean conservativeInitialMask,
                              int looseLosSamplesPerAxis,
-                             double looseLosStep) {}
+                             double looseLosStep,
+                             String nonTileVisibilityMode,
+                             double nonTileRevealHorizontalRadius,
+                             int nonTileRevealVerticalRadius) {}
 
     public record BlockVisibilityPlan(UUID playerId,
                                       int generation,

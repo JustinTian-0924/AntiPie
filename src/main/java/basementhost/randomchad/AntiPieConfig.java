@@ -53,6 +53,9 @@ public final class AntiPieConfig {
     private double nonTileScanRadius;
     private int nonTileVerticalRadius;
     private int nonTileMaxBlocksPerScan;
+    private String nonTileVisibilityMode;
+    private double nonTileRevealHorizontalRadius;
+    private int nonTileRevealVerticalRadius;
     private int pruneMaxBlocksPerScan;
     private boolean targetIndexEnabled;
     private boolean targetIndexIndexNonTileOnEvents;
@@ -86,6 +89,9 @@ public final class AntiPieConfig {
     private boolean obfuscationRequireNotVisible;
     private boolean obfuscationAvoidRealMaskMaterials;
     private boolean obfuscationRemoveWhenVisible;
+    private int obfuscationMaxExistingLosChecksPerScan;
+    private int obfuscationMaxNewLosChecksPerScan;
+    private boolean obfuscationCheapFovBeforeLos;
     private List<Material> obfuscationFakeMaterials;
 
     public AntiPieConfig(Plugin plugin) {
@@ -140,6 +146,9 @@ public final class AntiPieConfig {
         nonTileScanRadius = Math.min(maxDistance, Math.max(0.0D, c.getDouble("block-entities.non-tile-scan-radius", 48.0D)));
         nonTileVerticalRadius = Math.max(1, c.getInt("block-entities.non-tile-vertical-radius", 32));
         nonTileMaxBlocksPerScan = Math.max(0, c.getInt("block-entities.non-tile-max-blocks-per-scan", 2048));
+        nonTileVisibilityMode = c.getString("block-entities.non-tile-visibility-mode", "DISTANCE_ONLY").toUpperCase(Locale.ROOT);
+        nonTileRevealHorizontalRadius = Math.max(0.0D, c.getDouble("block-entities.non-tile-reveal-horizontal-radius", 48.0D));
+        nonTileRevealVerticalRadius = Math.max(0, c.getInt("block-entities.non-tile-reveal-vertical-radius", 16));
         pruneMaxBlocksPerScan = Math.max(0, c.getInt("block-entities.prune-max-blocks-per-scan", 256));
 
         targetIndexEnabled = c.getBoolean("target-index.enabled", true);
@@ -191,6 +200,9 @@ public final class AntiPieConfig {
         obfuscationRequireNotVisible = c.getBoolean("obfuscation.require-not-visible", true);
         obfuscationAvoidRealMaskMaterials = c.getBoolean("obfuscation.avoid-real-mask-materials", true);
         obfuscationRemoveWhenVisible = c.getBoolean("obfuscation.remove-when-visible", true);
+        obfuscationMaxExistingLosChecksPerScan = Math.max(0, c.getInt("obfuscation.max-existing-los-checks-per-scan", 12));
+        obfuscationMaxNewLosChecksPerScan = Math.max(0, c.getInt("obfuscation.max-new-los-checks-per-scan", 8));
+        obfuscationCheapFovBeforeLos = c.getBoolean("obfuscation.cheap-fov-before-los", true);
 
         obfuscationFakeMaterials = new ArrayList<>();
         for (String name : c.getStringList("obfuscation.fake-materials")) {
@@ -397,6 +409,9 @@ public final class AntiPieConfig {
     public double nonTileScanRadius() { return nonTileScanRadius; }
     public int nonTileVerticalRadius() { return nonTileVerticalRadius; }
     public int nonTileMaxBlocksPerScan() { return nonTileMaxBlocksPerScan; }
+    public String nonTileVisibilityMode() { return nonTileVisibilityMode; }
+    public double nonTileRevealHorizontalRadius() { return nonTileRevealHorizontalRadius; }
+    public int nonTileRevealVerticalRadius() { return nonTileRevealVerticalRadius; }
     public boolean targetIndexEnabled() { return targetIndexEnabled; }
     public boolean targetIndexIndexNonTileOnEvents() { return targetIndexIndexNonTileOnEvents; }
     public boolean targetIndexForgetUnloadedChunks() { return targetIndexForgetUnloadedChunks; }
@@ -426,6 +441,9 @@ public final class AntiPieConfig {
     public boolean obfuscationRequireNotVisible() { return obfuscationRequireNotVisible; }
     public boolean obfuscationAvoidRealMaskMaterials() { return obfuscationAvoidRealMaskMaterials; }
     public boolean obfuscationRemoveWhenVisible() { return obfuscationRemoveWhenVisible; }
+    public int obfuscationMaxExistingLosChecksPerScan() { return obfuscationMaxExistingLosChecksPerScan; }
+    public int obfuscationMaxNewLosChecksPerScan() { return obfuscationMaxNewLosChecksPerScan; }
+    public boolean obfuscationCheapFovBeforeLos() { return obfuscationCheapFovBeforeLos; }
     public List<Material> obfuscationFakeMaterials() { return obfuscationFakeMaterials; }
 
     private record PlaceholderProfile(Material fallback, List<Material> pool, Map<Material, Material> overrides) {}

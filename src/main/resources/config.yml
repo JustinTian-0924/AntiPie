@@ -204,6 +204,16 @@ obfuscation:
   # Remove decoys as soon as the player gets line-of-sight or moves too close.
   remove-when-visible: true
 
+  # Lazy decoy visibility validation. Existing decoys are cheap-checked first,
+  # and only this many full LOS checks are allowed per player scan. If the
+  # budget is exhausted, existing decoys are kept until a later pass; new decoy
+  # candidates are skipped.
+  max-existing-los-checks-per-scan: 12
+  max-new-los-checks-per-scan: 8
+
+  # First reject candidates outside the player's view cone without full LOS.
+  cheap-fov-before-los: true
+
   fake-materials:
     - CHEST
     - TRAPPED_CHEST
@@ -320,9 +330,18 @@ block-entities:
   # but they still appear in client chunk data and may be useful for PieChart /
   # ESP targeting. AntiPie now scans them with a strict per-scan block budget.
   scan-non-tile-blocks: true
-  non-tile-scan-radius: 48.0
+  non-tile-scan-radius: 192.0
   non-tile-vertical-radius: 32
   non-tile-max-blocks-per-scan: 2048
+
+  # DISTANCE_ONLY avoids LOS/FOV for non-tile blocks such as rails, redstone,
+  # buttons, and workstations. They are simply revealed inside a horizontal +
+  # vertical window and masked outside it. This is much cheaper than checking
+  # line of sight and prevents vertical ESP from seeing far underground/sky
+  # infrastructure. Set PRECISE_LOS to restore the older behavior.
+  non-tile-visibility-mode: DISTANCE_ONLY
+  non-tile-reveal-horizontal-radius: 96.0
+  non-tile-reveal-vertical-radius: 16
 
   # Bound how many already-masked blocks are rechecked per player scan. The old
   # full prune could grow expensive after a player walked through many bases,
