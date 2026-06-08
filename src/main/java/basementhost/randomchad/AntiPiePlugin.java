@@ -51,7 +51,10 @@ public final class AntiPiePlugin extends JavaPlugin {
     public void onDisable() {
         if (scanTask != null) scanTask.cancel();
         if (protocolMaskService != null) protocolMaskService.unregister();
-        if (blockEntityMaskService != null) blockEntityMaskService.revealAll();
+        if (blockEntityMaskService != null) {
+            blockEntityMaskService.revealAll();
+            blockEntityMaskService.clearNonTileIndex();
+        }
         if (entityMaskService != null) entityMaskService.revealAll();
         if (decoyBlockService != null) decoyBlockService.revealAll();
         if (flashBlockService != null) flashBlockService.revealAll();
@@ -118,6 +121,11 @@ public final class AntiPiePlugin extends JavaPlugin {
             state.capture(player);
         }
 
+        if (nowTick - state.lastNonTileScanTick >= antiPieConfig.nonTileScanIntervalTicks()) {
+            blockEntityMaskService.scanNonTileBlocks(player);
+            state.lastNonTileScanTick = nowTick;
+        }
+
         if (nowTick - state.lastEntityScanTick >= antiPieConfig.entityScanIntervalTicks()) {
             entityMaskService.scan(player);
             state.lastEntityScanTick = nowTick;
@@ -153,6 +161,7 @@ public final class AntiPiePlugin extends JavaPlugin {
             scanStates.clear();
             VisibilityUtil.clearCache();
             blockEntityMaskService.revealAll();
+            blockEntityMaskService.clearNonTileIndex();
             entityMaskService.revealAll();
             decoyBlockService.revealAll();
             flashBlockService.revealAll();
@@ -168,6 +177,7 @@ public final class AntiPiePlugin extends JavaPlugin {
     private static final class ScanState {
         private long lastBlockScanTick = 0L;
         private long lastEntityScanTick = 0L;
+        private long lastNonTileScanTick = 0L;
         private long lastObfuscationScanTick = 0L;
         private long lastFlashScanTick = 0L;
         private UUID worldId;

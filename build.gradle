@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'basementhost.randomchad.AntiPie'
-version = '0.3.3'
+version = '0.3.4'
 
 repositories {
     mavenCentral()

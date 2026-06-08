@@ -48,6 +48,12 @@ public final class AntiPieConfig {
     private double nonTileScanRadius;
     private int nonTileVerticalRadius;
     private int nonTileMaxBlocksPerScan;
+    private int nonTileChunksPerScan;
+    private long nonTileScanIntervalTicks;
+    private boolean nonTileScanOnChunkSend;
+    private boolean nonTileForceMaskWhenFound;
+    private double nonTileRevealHorizontalRadius;
+    private double nonTileRevealVerticalRadius;
     private PlaceholderProfile defaultPlaceholderProfile;
     private Map<String, PlaceholderProfile> worldPlaceholderProfiles;
     private Set<EntityType> suppressTypes;
@@ -132,7 +138,13 @@ public final class AntiPieConfig {
         nonTileMaskMaterials = parseMaterialSet("block-entities.non-tile-mask-materials", false);
         nonTileScanRadius = Math.min(maxDistance, Math.max(0.0D, c.getDouble("block-entities.non-tile-scan-radius", 48.0D)));
         nonTileVerticalRadius = Math.max(1, c.getInt("block-entities.non-tile-vertical-radius", 32));
-        nonTileMaxBlocksPerScan = Math.max(0, c.getInt("block-entities.non-tile-max-blocks-per-scan", 4096));
+        nonTileMaxBlocksPerScan = Math.max(0, c.getInt("block-entities.non-tile-max-blocks-per-scan", 65536));
+        nonTileChunksPerScan = Math.max(1, c.getInt("block-entities.non-tile-chunks-per-scan", 1));
+        nonTileScanIntervalTicks = Math.max(1L, c.getLong("block-entities.non-tile-scan-interval-ticks", 20L));
+        nonTileScanOnChunkSend = c.getBoolean("block-entities.non-tile-scan-on-chunk-send", false);
+        nonTileForceMaskWhenFound = c.getBoolean("block-entities.non-tile-force-mask-when-found", true);
+        nonTileRevealHorizontalRadius = Math.max(0.0D, c.getDouble("block-entities.non-tile-reveal-horizontal-radius", 12.0D));
+        nonTileRevealVerticalRadius = Math.max(0.0D, c.getDouble("block-entities.non-tile-reveal-vertical-radius", 8.0D));
 
         parsePlaceholderProfiles(c.getConfigurationSection("block-entities.placeholders"));
 
@@ -383,6 +395,12 @@ public final class AntiPieConfig {
     public double nonTileScanRadius() { return nonTileScanRadius; }
     public int nonTileVerticalRadius() { return nonTileVerticalRadius; }
     public int nonTileMaxBlocksPerScan() { return nonTileMaxBlocksPerScan; }
+    public int nonTileChunksPerScan() { return nonTileChunksPerScan; }
+    public long nonTileScanIntervalTicks() { return nonTileScanIntervalTicks; }
+    public boolean nonTileScanOnChunkSend() { return nonTileScanOnChunkSend; }
+    public boolean nonTileForceMaskWhenFound() { return nonTileForceMaskWhenFound; }
+    public double nonTileRevealHorizontalRadius() { return nonTileRevealHorizontalRadius; }
+    public double nonTileRevealVerticalRadius() { return nonTileRevealVerticalRadius; }
     public Set<EntityType> suppressTypes() { return suppressTypes; }
 
     public boolean obfuscationEnabled() { return obfuscationEnabled; }

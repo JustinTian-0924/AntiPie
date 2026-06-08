@@ -196,7 +196,7 @@ flash-obfuscation:
   min-distance: 128.0
   max-distance: 232.0
   min-y-offset: -56
-  max-y-offset: 72
+  max-y-offset: 64
 
   require-solid-real-block: true
   require-not-visible: true
@@ -246,6 +246,17 @@ block-entities:
     - HOPPER
     - DISPENSER
     - DROPPER
+
+    # Brightness
+    - GLOWSTONE
+    - SEA_LANTERN
+    - SHROOMLIGHT
+    - OCHRE_FROGLIGHT
+    - VERDANT_FROGLIGHT
+    - PEARLESCENT_FROGLIGHT
+    - SOUL_SAND
+    - MAGMA_BLOCK
+    - JACK_O_LANTERN
 
     # Copper Age / 26.1.2 copper chest variants
     - COPPER_CHEST
@@ -312,9 +323,46 @@ block-entities:
   # but they still appear in client chunk data and may be useful for PieChart /
   # ESP targeting. AntiPie now scans them with a strict per-scan block budget.
   scan-non-tile-blocks: true
-  non-tile-scan-radius: 192.0
+  non-tile-scan-radius: 96.0
   non-tile-vertical-radius: 96
+
+  # Non-tile scanning is now chunk-based and deterministic, not random. This is
+  # important for sparse targets such as rails: random point sampling almost never
+  # hits one-block-wide rail lines in a large 192x96 search area.
+  #
+  # Kept for backward compatibility. The optimized CACHED mode indexes a chunk
+  # once globally and then only iterates known target blocks for each player, so
+  # this value is no longer the main cost control.
   non-tile-max-blocks-per-scan: 16384
+
+  # How often to advance the non-tile chunk scanner for each processed player.
+  # This is separate from normal block-entity LOS scans.
+  non-tile-scan-interval-ticks: 20
+
+  # How many nearby chunks to scan per non-tile scan. Start with 1; increase to
+  # 2 only if you need faster coverage after /antipie reload.
+  non-tile-chunks-per-scan: 1
+
+  # Also scan/index a chunk for non-tile targets immediately after its MAP_CHUNK
+  # packet is sent. This is strongest against ESP, but can spike when players load
+  # many new chunks. Recommended default is false: scheduled cached indexing will
+  # catch targets shortly after chunk load at much lower cost.
+  non-tile-scan-on-chunk-send: false
+
+  # Insurance mode: once a non-tile target is discovered, force-mask it unless
+  # the player is close enough in BOTH horizontal and vertical range. This avoids
+  # ESP users locating hidden rails/redstone/workstations from LOS-boundary
+  # appear/disappear flicker.
+  non-tile-force-mask-when-found: true
+
+  # Horizontal reveal range controls normal building visual experience. Too low
+  # makes nearby redstone/rails/workstations disappear while building.
+  non-tile-reveal-horizontal-radius: 32.0
+
+  # Vertical reveal range should stay relatively low. If too high, ESP users can
+  # see hidden underground/sky non-tile blocks from far above or below.
+  non-tile-reveal-vertical-radius: 8.0
+
   non-tile-mask-materials:
     # Rails / minecart infrastructure
     - RAIL
@@ -358,7 +406,16 @@ block-entities:
     - WAXED_EXPOSED_COPPER_BULB
     - WAXED_WEATHERED_COPPER_BULB
     - WAXED_OXIDIZED_COPPER_BULB
-
+    # Brightness
+    - GLOWSTONE
+    - SEA_LANTERN
+    - SHROOMLIGHT
+    - OCHRE_FROGLIGHT
+    - VERDANT_FROGLIGHT
+    - PEARLESCENT_FROGLIGHT
+    - SOUL_SAND
+    - MAGMA_BLOCK
+    - JACK_O_LANTERN
 
     # Non-tile utility/workstation blocks that can expose hidden bases or shops
     - CRAFTING_TABLE
@@ -376,7 +433,7 @@ block-entities:
 
     # Optional: static bookshelf can reveal player-made libraries/rooms, but it
     # can also create false positives in naturally generated structures.
-    # - BOOKSHELF
+    - BOOKSHELF
 
   # World-aware placeholders. Overrides are used first. If no override exists,
   # a deterministic material from the world's pool is selected by block position.
