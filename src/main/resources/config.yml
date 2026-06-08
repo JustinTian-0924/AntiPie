@@ -171,6 +171,66 @@ obfuscation:
     - COMPARATOR
     - OBSERVER
 
+flash-obfuscation:
+  # Very short client-side fake block flickers. Designed to confuse ESP users
+  # trying to locate real masked blocks by watching boundary appear/disappear.
+  enabled: true
+
+  # Run through the same round-robin player budget. 8-15 ticks is enough.
+  scan-interval-ticks: 10
+
+  # EDGE_BAND = generate flashes near max-distance boundary.
+  # RANDOM = generate flashes across min-distance..max-distance.
+  placement-mode: EDGE_BAND
+  edge-band: 18.0
+
+  # How many flash blocks to create per flash scan per processed player.
+  # Keep small; these are intentionally frequent and short-lived.
+  flashes-per-scan: 2
+  candidate-attempts-per-scan: 32
+
+  # Flash lifetime. 1-4 ticks matches your requested behavior.
+  min-lifetime-ticks: 1
+  max-lifetime-ticks: 4
+
+  min-distance: 128.0
+  max-distance: 232.0
+  min-y-offset: -56
+  max-y-offset: 72
+
+  require-solid-real-block: true
+  require-not-visible: true
+  avoid-real-mask-materials: true
+  avoid-existing-masked-or-decoy: true
+
+  fake-materials:
+    - CHEST
+    - TRAPPED_CHEST
+    - BARREL
+    - ENDER_CHEST
+    - HOPPER
+    - DISPENSER
+    - DROPPER
+    - FURNACE
+    - BLAST_FURNACE
+    - SMOKER
+    - SPAWNER
+    - TRIAL_SPAWNER
+    - VAULT
+    - CRAFTER
+    - COPPER_CHEST
+    - EXPOSED_COPPER_CHEST
+    - WEATHERED_COPPER_CHEST
+    - OXIDIZED_COPPER_CHEST
+    - RAIL
+    - POWERED_RAIL
+    - DETECTOR_RAIL
+    - ACTIVATOR_RAIL
+    - REDSTONE_WIRE
+    - REPEATER
+    - COMPARATOR
+    - OBSERVER
+
 block-entities:
   enabled: true
   remask-when-leaving: true

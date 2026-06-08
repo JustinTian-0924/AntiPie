@@ -68,6 +68,25 @@ public final class AntiPieConfig {
     private boolean obfuscationRemoveWhenVisible;
     private List<Material> obfuscationFakeMaterials;
 
+
+    private boolean flashObfuscationEnabled;
+    private long flashObfuscationScanIntervalTicks;
+    private String flashObfuscationPlacementMode;
+    private double flashObfuscationEdgeBand;
+    private int flashObfuscationFlashesPerScan;
+    private int flashObfuscationCandidateAttemptsPerScan;
+    private int flashObfuscationMinLifetimeTicks;
+    private int flashObfuscationMaxLifetimeTicks;
+    private double flashObfuscationMinDistance;
+    private double flashObfuscationMaxDistance;
+    private int flashObfuscationMinYOffset;
+    private int flashObfuscationMaxYOffset;
+    private boolean flashObfuscationRequireSolidRealBlock;
+    private boolean flashObfuscationRequireNotVisible;
+    private boolean flashObfuscationAvoidRealMaskMaterials;
+    private boolean flashObfuscationAvoidExistingMaskedOrDecoy;
+    private List<Material> flashObfuscationFakeMaterials;
+
     public AntiPieConfig(Plugin plugin) {
         this.plugin = plugin;
         reload();
@@ -153,6 +172,38 @@ public final class AntiPieConfig {
         for (String name : c.getStringList("obfuscation.fake-materials")) {
             Material material = parseMaterial(name, "obfuscation.fake-materials", false);
             if (material != null) obfuscationFakeMaterials.add(material);
+        }
+
+
+        flashObfuscationEnabled = c.getBoolean("flash-obfuscation.enabled", false);
+        flashObfuscationScanIntervalTicks = Math.max(1L, c.getLong("flash-obfuscation.scan-interval-ticks", 10L));
+        flashObfuscationPlacementMode = c.getString("flash-obfuscation.placement-mode", "EDGE_BAND").toUpperCase(Locale.ROOT);
+        flashObfuscationEdgeBand = Math.max(1.0D, c.getDouble("flash-obfuscation.edge-band", 18.0D));
+        flashObfuscationFlashesPerScan = Math.max(0, c.getInt("flash-obfuscation.flashes-per-scan", 2));
+        flashObfuscationCandidateAttemptsPerScan = Math.max(0, c.getInt("flash-obfuscation.candidate-attempts-per-scan", 32));
+        flashObfuscationMinLifetimeTicks = Math.max(1, c.getInt("flash-obfuscation.min-lifetime-ticks", 1));
+        flashObfuscationMaxLifetimeTicks = Math.max(flashObfuscationMinLifetimeTicks, c.getInt("flash-obfuscation.max-lifetime-ticks", 5));
+        flashObfuscationMinDistance = Math.min(maxDistance, Math.max(0.0D, c.getDouble("flash-obfuscation.min-distance", 16.0D)));
+        flashObfuscationMaxDistance = Math.min(maxDistance, Math.max(flashObfuscationMinDistance, c.getDouble("flash-obfuscation.max-distance", Math.min(96.0D, maxDistance))));
+        flashObfuscationMinYOffset = c.getInt("flash-obfuscation.min-y-offset", -24);
+        flashObfuscationMaxYOffset = c.getInt("flash-obfuscation.max-y-offset", 24);
+        if (flashObfuscationMaxYOffset < flashObfuscationMinYOffset) {
+            int tmp = flashObfuscationMinYOffset;
+            flashObfuscationMinYOffset = flashObfuscationMaxYOffset;
+            flashObfuscationMaxYOffset = tmp;
+        }
+        flashObfuscationRequireSolidRealBlock = c.getBoolean("flash-obfuscation.require-solid-real-block", true);
+        flashObfuscationRequireNotVisible = c.getBoolean("flash-obfuscation.require-not-visible", true);
+        flashObfuscationAvoidRealMaskMaterials = c.getBoolean("flash-obfuscation.avoid-real-mask-materials", true);
+        flashObfuscationAvoidExistingMaskedOrDecoy = c.getBoolean("flash-obfuscation.avoid-existing-masked-or-decoy", true);
+
+        flashObfuscationFakeMaterials = new ArrayList<>();
+        for (String name : c.getStringList("flash-obfuscation.fake-materials")) {
+            Material material = parseMaterial(name, "flash-obfuscation.fake-materials", false);
+            if (material != null) flashObfuscationFakeMaterials.add(material);
+        }
+        if (flashObfuscationFakeMaterials.isEmpty()) {
+            flashObfuscationFakeMaterials.addAll(obfuscationFakeMaterials);
         }
     }
 
@@ -349,6 +400,25 @@ public final class AntiPieConfig {
     public boolean obfuscationAvoidRealMaskMaterials() { return obfuscationAvoidRealMaskMaterials; }
     public boolean obfuscationRemoveWhenVisible() { return obfuscationRemoveWhenVisible; }
     public List<Material> obfuscationFakeMaterials() { return obfuscationFakeMaterials; }
+
+
+    public boolean flashObfuscationEnabled() { return flashObfuscationEnabled; }
+    public long flashObfuscationScanIntervalTicks() { return flashObfuscationScanIntervalTicks; }
+    public String flashObfuscationPlacementMode() { return flashObfuscationPlacementMode; }
+    public double flashObfuscationEdgeBand() { return flashObfuscationEdgeBand; }
+    public int flashObfuscationFlashesPerScan() { return flashObfuscationFlashesPerScan; }
+    public int flashObfuscationCandidateAttemptsPerScan() { return flashObfuscationCandidateAttemptsPerScan; }
+    public int flashObfuscationMinLifetimeTicks() { return flashObfuscationMinLifetimeTicks; }
+    public int flashObfuscationMaxLifetimeTicks() { return flashObfuscationMaxLifetimeTicks; }
+    public double flashObfuscationMinDistance() { return flashObfuscationMinDistance; }
+    public double flashObfuscationMaxDistance() { return flashObfuscationMaxDistance; }
+    public int flashObfuscationMinYOffset() { return flashObfuscationMinYOffset; }
+    public int flashObfuscationMaxYOffset() { return flashObfuscationMaxYOffset; }
+    public boolean flashObfuscationRequireSolidRealBlock() { return flashObfuscationRequireSolidRealBlock; }
+    public boolean flashObfuscationRequireNotVisible() { return flashObfuscationRequireNotVisible; }
+    public boolean flashObfuscationAvoidRealMaskMaterials() { return flashObfuscationAvoidRealMaskMaterials; }
+    public boolean flashObfuscationAvoidExistingMaskedOrDecoy() { return flashObfuscationAvoidExistingMaskedOrDecoy; }
+    public List<Material> flashObfuscationFakeMaterials() { return flashObfuscationFakeMaterials; }
 
     private record PlaceholderProfile(Material fallback, List<Material> pool, Map<Material, Material> overrides) {}
 }
