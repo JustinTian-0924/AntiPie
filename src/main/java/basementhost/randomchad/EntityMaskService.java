@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Villager;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
@@ -104,11 +105,56 @@ public final class EntityMaskService implements Listener {
     }
 
     public void show(Player viewer, Entity entity) {
+        if (viewer == null || entity == null) return;
+
+        // Important: remove the hidden flags BEFORE calling showEntity().
+        // showEntity() may immediately send spawn + metadata packets. If the
+        // ProtocolLib tracking listener still sees this runtime id as hidden,
+        // it can cancel the ENTITY_METADATA packet that contains villager data
+        // such as profession/biome/type, causing every villager to render as a
+        // default villager on the client.
+        boolean wasHidden = forgetHidden(viewer, entity);
+
+        // Avoid repeatedly calling showEntity() for entities that were already
+        // visible. This keeps scans cheap and avoids unnecessary resend work.
+        if (!wasHidden) return;
+
         viewer.showEntity(plugin, entity);
+
+        // Villager profession/type is client metadata. If a previous reveal was
+        // affected by cancelled metadata packets, force one clean hide/show
+        // cycle after the hidden state has already been cleared so the client
+        // receives a complete fresh metadata set. This is only done on actual
+        // reveal, not every scan.
+        if (entity instanceof Villager) {
+            plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                if (!viewer.isOnline() || entity.isDead()) return;
+                if (!viewer.getWorld().equals(entity.getWorld())) return;
+                if (shouldHide(viewer, entity)) return;
+
+                forgetHidden(viewer, entity);
+                viewer.hideEntity(plugin, entity);
+                viewer.showEntity(plugin, entity);
+            }, 2L);
+        }
+    }
+
+    private boolean forgetHidden(Player viewer, Entity entity) {
+        boolean removed = false;
+
         Set<UUID> hidden = hiddenByPlayer.get(viewer.getUniqueId());
-        if (hidden != null) hidden.remove(entity.getUniqueId());
+        if (hidden != null) {
+            removed = hidden.remove(entity.getUniqueId()) || removed;
+            if (hidden.isEmpty()) hiddenByPlayer.remove(viewer.getUniqueId());
+        }
+
         Set<Integer> hiddenRuntimeIds = hiddenRuntimeIdsByPlayer.get(viewer.getUniqueId());
-        if (hiddenRuntimeIds != null) hiddenRuntimeIds.remove(entity.getEntityId());
+        if (hiddenRuntimeIds != null) {
+            removed = hiddenRuntimeIds.remove(entity.getEntityId()) || removed;
+            if (hiddenRuntimeIds.isEmpty()) hiddenRuntimeIdsByPlayer.remove(viewer.getUniqueId());
+        }
+
+        return removed;
     }
 
     public Entity findEntity(World world, UUID id) {
