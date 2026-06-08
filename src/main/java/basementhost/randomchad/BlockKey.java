@@ -24,11 +24,18 @@ public final class BlockKey {
         return new BlockKey(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
     }
 
+    public static BlockKey of(UUID worldId, int x, int y, int z) {
+        return new BlockKey(worldId, x, y, z);
+    }
+
     public Location toLocation(World world) {
         return new Location(world, x, y, z);
     }
 
     public UUID worldId() { return worldId; }
+    public int x() { return x; }
+    public int y() { return y; }
+    public int z() { return z; }
 
     @Override
     public boolean equals(Object o) {

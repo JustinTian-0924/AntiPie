@@ -4,6 +4,47 @@ worlds:
   include: []
   exclude: []
 
+# Stage-1 performance architecture. Bukkit world reads still stay on the
+# server thread; only immutable visibility planning/diff work runs async.
+target-index:
+  enabled: true
+  # Newly placed rails/redstone/workstations are added to the index immediately.
+  # Existing non-tile blocks are still discovered gradually by the bounded scanner.
+  index-non-tile-on-block-events: true
+  # Saves memory by rebuilding unloaded chunks when they are loaded again.
+  forget-unloaded-chunks: true
+
+async:
+  enabled: true
+  # auto = max(1, min(availableProcessors - 2, 4)). For 10-20 players, 2 is often enough.
+  worker-threads: auto
+  max-queued-jobs: 64
+  result-max-age-ms: 500
+
+  # Stage 2: resolve most LOOSE LOS on worker threads using a server-thread
+  # occlusion snapshot. This avoids async Bukkit API access while moving the
+  # expensive ray-marching math and visibility diff off the main thread.
+  # Safe default for 0.6.1: keep Stage-1 async planning enabled, but disable
+  # Stage-2 occlusion snapshot LOS unless you explicitly want to test it.
+  # The previous default could build large main-thread snapshots in dense bases.
+  async-los: false
+  occlusion-snapshot-enabled: false
+
+  # Snapshot safety budgets per player block scan. Higher values make more LOS
+  # checks resolve async, but increase server-thread snapshot collection work.
+  # If exhausted, unresolved targets fall back to the normal sync LOS path.
+  occlusion-max-targets-per-snapshot: 96
+  occlusion-max-block-reads-per-snapshot: 3000
+
+  # true = unknown/incomplete snapshot paths use the old precise sync LOS.
+  # false = unknown paths are hidden conservatively instead of syncing.
+  # Keep true until you confirm the snapshot budget is enough for your storage areas.
+  occlusion-unknown-fallback-sync: false
+
+  # Upper bound for precise main-thread LOS checks produced by one async plan.
+  # This now only handles incomplete snapshot paths, strict mode, or budget overflow.
+  max-sync-los-per-apply: 128
+
 visibility:
   # Legacy fallback. New versions use separate block/entity intervals below.
   scan-interval-ticks: 10
@@ -18,19 +59,19 @@ visibility:
   entity-scan-interval-ticks: 20
 
   # Round-robin player budget. Higher = more responsive, lower = flatter TPS cost.
-  max-players-scanned-per-tick: 3
+  max-players-scanned-per-tick: 2
 
   # Skip block scans unless the player moved or turned enough. This is important
   # in storage rooms where standing still would otherwise keep rechecking LOS.
   movement-rescan-distance: 0.75
-  rotation-rescan-degrees: 15.0
+  rotation-rescan-degrees: 10.0
 
   # Safety rescan even if the player is standing still. Prevents stale states
   # after nearby block/entity changes. 40 ticks = 2 seconds.
-  force-rescan-interval-ticks: 200
+  force-rescan-interval-ticks: 40
 
   # Anything this close is always revealed, even without line of sight.
-  close-reveal-radius: 8.0
+  close-reveal-radius: 6.0
 
   # Maximum range AntiPie checks around each player.
   max-distance: 224.0
@@ -49,7 +90,7 @@ visibility:
 
   # Short TTL cache for visibleToBlock result. 250-500ms is usually safe.
   # Lower = more responsive. Higher = lower CPU but slightly stale visibility.
-  block-visibility-cache-ttl-ms: 500
+  block-visibility-cache-ttl-ms: 350
 
   # Sample density for LOOSE block LOS.
   # 3 = 27 samples, much cheaper. 5 = 125 samples, more forgiving but heavier.
@@ -72,6 +113,12 @@ protocol:
   # 8 ticks is a good compromise: newly loaded chunks are still masked quickly,
   # but ProtocolLib will not trigger repeated scanChunk calls for the same chunk.
   chunk-remask-cooldown-ticks: 8
+
+  # On join/reload, re-apply placeholders to chunks that may already be present
+  # on the client. -1 = auto: max(server view-distance + 1, max-distance / 16).
+  # This is spread over multiple ticks, so it should not create a large spike.
+  initial-remask-radius-chunks: -1
+  initial-remask-chunks-per-tick: 8
 
   # Cancel BlockEntity NBT packets while the block is masked.
   # This protects against clients learning hidden chest/spawner/etc data after chunk load.
@@ -98,7 +145,7 @@ obfuscation:
 
   # Separate low-frequency scan. It is processed through the same round-robin
   # player budget, so it should not create large spikes.
-  scan-interval-ticks: 120
+  scan-interval-ticks: 30
 
   # Keep a moderate amount of fake blocks per player. More decoys = stronger noise
   # but more block-change packets and more maintenance work.
@@ -115,11 +162,11 @@ obfuscation:
 
   # Decoys are placed in an annulus around the player, not right next to them.
   min-distance: 16.0
-  max-distance: 192.0
+  max-distance: 96.0
 
   # Vertical search range relative to the player's current Y.
-  min-y-offset: -56
-  max-y-offset: 80
+  min-y-offset: -24
+  max-y-offset: 24
 
   # Safer default: place fake blocks over existing solid, occluding server blocks
   # only. This avoids fake containers appearing in open air if visibility checks
@@ -213,7 +260,7 @@ block-entities:
     - STONECUTTER
     - CAMPFIRE
     - SOUL_CAMPFIRE
-    - DECORATED_POT
+
     # Important naturally generated / loot / mob blocks
     - SPAWNER
     - TRIAL_SPAWNER
@@ -252,9 +299,9 @@ block-entities:
   # but they still appear in client chunk data and may be useful for PieChart /
   # ESP targeting. AntiPie now scans them with a strict per-scan block budget.
   scan-non-tile-blocks: true
-  non-tile-scan-radius: 192.0
-  non-tile-vertical-radius: 96
-  non-tile-max-blocks-per-scan: 16384
+  non-tile-scan-radius: 48.0
+  non-tile-vertical-radius: 32
+  non-tile-max-blocks-per-scan: 4096
   non-tile-mask-materials:
     # Rails / minecart infrastructure
     - RAIL
@@ -361,17 +408,15 @@ block-entities:
           - COAL_ORE
           - COPPER_ORE
           - IRON_ORE
-          - GOLD_ORE
           - DEEPSLATE
           - DEEPSLATE_COAL_ORE
           - DEEPSLATE_COPPER_ORE
           - DEEPSLATE_IRON_ORE
-          - DEEPSLATE_GOLD_ORE
         overrides:
-          # ENDER_CHEST: OBSIDIAN
-          SPAWNER: STONE
-          # TRIAL_SPAWNER: TUFF_BRICKS
-          # VAULT: TUFF_BRICKS
+          ENDER_CHEST: OBSIDIAN
+          SPAWNER: COBBLESTONE
+          TRIAL_SPAWNER: TUFF_BRICKS
+          VAULT: TUFF_BRICKS
 
       world_nether:
         fallback: NETHERRACK
@@ -385,17 +430,16 @@ block-entities:
           - NETHER_QUARTZ_ORE
           - NETHER_GOLD_ORE
         overrides:
-          # ENDER_CHEST: OBSIDIAN
-          SPAWNER: STONE
+          ENDER_CHEST: OBSIDIAN
+
       world_the_end:
         fallback: END_STONE
         pool:
           - AIR
           - END_STONE
-          # - OBSIDIAN
+          - OBSIDIAN
         overrides:
-          # ENDER_CHEST: OBSIDIAN
-          SPAWNER: STONE
+          ENDER_CHEST: OBSIDIAN
 
 entities:
   enabled: true

@@ -36,6 +36,8 @@ public final class AntiPieConfig {
     private double rotationRescanDegrees;
     private long forceRescanIntervalTicks;
     private long protocolChunkRemaskCooldownTicks;
+    private int protocolInitialRemaskRadiusChunks;
+    private int protocolInitialRemaskChunksPerTick;
     private boolean protocolRecheckEntityVisibilityOnTrackingPackets;
     private double closeRevealRadius;
     private double maxDistance;
@@ -48,6 +50,19 @@ public final class AntiPieConfig {
     private double nonTileScanRadius;
     private int nonTileVerticalRadius;
     private int nonTileMaxBlocksPerScan;
+    private boolean targetIndexEnabled;
+    private boolean targetIndexIndexNonTileOnEvents;
+    private boolean targetIndexForgetUnloadedChunks;
+    private boolean asyncEnabled;
+    private int asyncWorkerThreads;
+    private int asyncMaxQueuedJobs;
+    private long asyncResultMaxAgeMillis;
+    private int asyncMaxSyncLosPerApply;
+    private boolean asyncLosEnabled;
+    private boolean asyncOcclusionSnapshotEnabled;
+    private int asyncOcclusionMaxTargetsPerSnapshot;
+    private int asyncOcclusionMaxBlockReadsPerSnapshot;
+    private boolean asyncOcclusionUnknownFallbackSync;
     private PlaceholderProfile defaultPlaceholderProfile;
     private Map<String, PlaceholderProfile> worldPlaceholderProfiles;
     private Set<EntityType> suppressTypes;
@@ -100,6 +115,9 @@ public final class AntiPieConfig {
         rotationRescanDegrees = Math.max(0.0D, c.getDouble("visibility.rotation-rescan-degrees", 10.0D));
         forceRescanIntervalTicks = Math.max(1L, c.getLong("visibility.force-rescan-interval-ticks", 40L));
         protocolChunkRemaskCooldownTicks = Math.max(0L, c.getLong("protocol.chunk-remask-cooldown-ticks", 8L));
+        protocolInitialRemaskRadiusChunks = c.getInt("protocol.initial-remask-radius-chunks", -1);
+        if (protocolInitialRemaskRadiusChunks >= 0) protocolInitialRemaskRadiusChunks = Math.min(24, protocolInitialRemaskRadiusChunks);
+        protocolInitialRemaskChunksPerTick = Math.max(1, c.getInt("protocol.initial-remask-chunks-per-tick", 8));
         protocolRecheckEntityVisibilityOnTrackingPackets = c.getBoolean("protocol.recheck-entity-visibility-on-tracking-packets", false);
         closeRevealRadius = c.getDouble("visibility.close-reveal-radius", 4.0D);
         maxDistance = c.getDouble("visibility.max-distance", 96.0D);
@@ -114,6 +132,21 @@ public final class AntiPieConfig {
         nonTileScanRadius = Math.min(maxDistance, Math.max(0.0D, c.getDouble("block-entities.non-tile-scan-radius", 48.0D)));
         nonTileVerticalRadius = Math.max(1, c.getInt("block-entities.non-tile-vertical-radius", 32));
         nonTileMaxBlocksPerScan = Math.max(0, c.getInt("block-entities.non-tile-max-blocks-per-scan", 4096));
+
+        targetIndexEnabled = c.getBoolean("target-index.enabled", true);
+        targetIndexIndexNonTileOnEvents = c.getBoolean("target-index.index-non-tile-on-block-events", true);
+        targetIndexForgetUnloadedChunks = c.getBoolean("target-index.forget-unloaded-chunks", true);
+
+        asyncEnabled = c.getBoolean("async.enabled", true);
+        asyncWorkerThreads = parseWorkerThreads(c.getString("async.worker-threads", "auto"));
+        asyncMaxQueuedJobs = Math.max(1, c.getInt("async.max-queued-jobs", 64));
+        asyncResultMaxAgeMillis = Math.max(50L, c.getLong("async.result-max-age-ms", 500L));
+        asyncMaxSyncLosPerApply = Math.max(32, c.getInt("async.max-sync-los-per-apply", 512));
+        asyncLosEnabled = c.getBoolean("async.async-los", true);
+        asyncOcclusionSnapshotEnabled = c.getBoolean("async.occlusion-snapshot-enabled", true);
+        asyncOcclusionMaxTargetsPerSnapshot = Math.max(16, c.getInt("async.occlusion-max-targets-per-snapshot", 256));
+        asyncOcclusionMaxBlockReadsPerSnapshot = Math.max(1024, c.getInt("async.occlusion-max-block-reads-per-snapshot", 12000));
+        asyncOcclusionUnknownFallbackSync = c.getBoolean("async.occlusion-unknown-fallback-sync", true);
 
         parsePlaceholderProfiles(c.getConfigurationSection("block-entities.placeholders"));
 
@@ -153,6 +186,20 @@ public final class AntiPieConfig {
         for (String name : c.getStringList("obfuscation.fake-materials")) {
             Material material = parseMaterial(name, "obfuscation.fake-materials", false);
             if (material != null) obfuscationFakeMaterials.add(material);
+        }
+    }
+
+    private int parseWorkerThreads(String raw) {
+        if (raw == null || raw.isBlank() || raw.equalsIgnoreCase("auto")) {
+            int processors = Runtime.getRuntime().availableProcessors();
+            return Math.max(1, Math.min(4, processors - 2));
+        }
+        try {
+            return Math.max(1, Math.min(8, Integer.parseInt(raw.trim())));
+        } catch (NumberFormatException ex) {
+            plugin.getLogger().warning("Invalid async.worker-threads value: " + raw + ", using auto.");
+            int processors = Runtime.getRuntime().availableProcessors();
+            return Math.max(1, Math.min(4, processors - 2));
         }
     }
 
@@ -322,6 +369,8 @@ public final class AntiPieConfig {
     public double rotationRescanDegrees() { return rotationRescanDegrees; }
     public long forceRescanIntervalTicks() { return forceRescanIntervalTicks; }
     public long protocolChunkRemaskCooldownTicks() { return protocolChunkRemaskCooldownTicks; }
+    public int protocolInitialRemaskRadiusChunks() { return protocolInitialRemaskRadiusChunks; }
+    public int protocolInitialRemaskChunksPerTick() { return protocolInitialRemaskChunksPerTick; }
     public boolean protocolRecheckEntityVisibilityOnTrackingPackets() { return protocolRecheckEntityVisibilityOnTrackingPackets; }
     public double closeRevealRadius() { return closeRevealRadius; }
     public double maxDistance() { return maxDistance; }
@@ -332,6 +381,19 @@ public final class AntiPieConfig {
     public double nonTileScanRadius() { return nonTileScanRadius; }
     public int nonTileVerticalRadius() { return nonTileVerticalRadius; }
     public int nonTileMaxBlocksPerScan() { return nonTileMaxBlocksPerScan; }
+    public boolean targetIndexEnabled() { return targetIndexEnabled; }
+    public boolean targetIndexIndexNonTileOnEvents() { return targetIndexIndexNonTileOnEvents; }
+    public boolean targetIndexForgetUnloadedChunks() { return targetIndexForgetUnloadedChunks; }
+    public boolean asyncEnabled() { return asyncEnabled; }
+    public int asyncWorkerThreads() { return asyncWorkerThreads; }
+    public int asyncMaxQueuedJobs() { return asyncMaxQueuedJobs; }
+    public long asyncResultMaxAgeMillis() { return asyncResultMaxAgeMillis; }
+    public int asyncMaxSyncLosPerApply() { return asyncMaxSyncLosPerApply; }
+    public boolean asyncLosEnabled() { return asyncLosEnabled; }
+    public boolean asyncOcclusionSnapshotEnabled() { return asyncOcclusionSnapshotEnabled; }
+    public int asyncOcclusionMaxTargetsPerSnapshot() { return asyncOcclusionMaxTargetsPerSnapshot; }
+    public int asyncOcclusionMaxBlockReadsPerSnapshot() { return asyncOcclusionMaxBlockReadsPerSnapshot; }
+    public boolean asyncOcclusionUnknownFallbackSync() { return asyncOcclusionUnknownFallbackSync; }
     public Set<EntityType> suppressTypes() { return suppressTypes; }
 
     public boolean obfuscationEnabled() { return obfuscationEnabled; }

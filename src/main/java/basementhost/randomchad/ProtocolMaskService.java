@@ -109,7 +109,7 @@ public final class ProtocolMaskService {
 
                 Bukkit.getScheduler().runTask(plugin, () -> {
                     if (!viewer.isOnline()) return;
-                    blockEntityMaskService.scanChunk(viewer, chunkX, chunkZ);
+                    blockEntityMaskService.remaskChunkForClient(viewer, chunkX, chunkZ);
                 });
             }
         };

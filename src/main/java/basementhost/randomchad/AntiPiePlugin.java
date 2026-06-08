@@ -17,6 +17,8 @@ import java.util.UUID;
 
 public final class AntiPiePlugin extends JavaPlugin {
     private AntiPieConfig antiPieConfig;
+    private WorldTargetIndex worldTargetIndex;
+    private AsyncVisibilityEngine asyncVisibilityEngine;
     private BlockEntityMaskService blockEntityMaskService;
     private EntityMaskService entityMaskService;
     private DecoyBlockService decoyBlockService;
@@ -30,16 +32,23 @@ public final class AntiPiePlugin extends JavaPlugin {
     public void onEnable() {
         saveDefaultConfig();
         antiPieConfig = new AntiPieConfig(this);
-        blockEntityMaskService = new BlockEntityMaskService(this, antiPieConfig);
+        worldTargetIndex = new WorldTargetIndex(this, antiPieConfig);
+        asyncVisibilityEngine = new AsyncVisibilityEngine(this, antiPieConfig.asyncWorkerThreads());
+        blockEntityMaskService = new BlockEntityMaskService(this, antiPieConfig, worldTargetIndex, asyncVisibilityEngine);
         entityMaskService = new EntityMaskService(this, antiPieConfig);
         decoyBlockService = new DecoyBlockService(this, antiPieConfig);
         protocolMaskService = new ProtocolMaskService(this, antiPieConfig, blockEntityMaskService, entityMaskService);
 
+        Bukkit.getPluginManager().registerEvents(worldTargetIndex, this);
         Bukkit.getPluginManager().registerEvents(blockEntityMaskService, this);
         Bukkit.getPluginManager().registerEvents(entityMaskService, this);
         Bukkit.getPluginManager().registerEvents(decoyBlockService, this);
 
         protocolMaskService.register();
+        Bukkit.getScheduler().runTask(this, () -> {
+            worldTargetIndex.indexLoadedChunks();
+            blockEntityMaskService.scheduleClientChunkRemaskForAll();
+        });
         startScanner();
         getLogger().info("AntiPie enabled.");
     }
@@ -48,10 +57,12 @@ public final class AntiPiePlugin extends JavaPlugin {
     public void onDisable() {
         if (scanTask != null) scanTask.cancel();
         if (protocolMaskService != null) protocolMaskService.unregister();
+        if (asyncVisibilityEngine != null) asyncVisibilityEngine.close();
         if (blockEntityMaskService != null) blockEntityMaskService.revealAll();
         if (entityMaskService != null) entityMaskService.revealAll();
         if (decoyBlockService != null) decoyBlockService.revealAll();
         scanStates.clear();
+        if (worldTargetIndex != null) worldTargetIndex.clear();
         VisibilityUtil.clearCache();
         getLogger().info("AntiPie disabled.");
     }
@@ -142,11 +153,16 @@ public final class AntiPiePlugin extends JavaPlugin {
             antiPieConfig.reload();
             scanStates.clear();
             VisibilityUtil.clearCache();
+            if (worldTargetIndex != null) {
+                worldTargetIndex.clear();
+                worldTargetIndex.indexLoadedChunks();
+            }
             blockEntityMaskService.revealAll();
             entityMaskService.revealAll();
             decoyBlockService.revealAll();
             protocolMaskService.register();
             startScanner();
+            Bukkit.getScheduler().runTaskLater(this, () -> blockEntityMaskService.scheduleClientChunkRemaskForAll(), 5L);
             sender.sendMessage("§aAntiPie config reloaded.");
             return true;
         }
