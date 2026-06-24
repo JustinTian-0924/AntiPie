@@ -1,5 +1,5 @@
 name: AntiPie
-version: 0.3.5
+version: 0.4.0
 main: basementhost.randomchad.AntiPiePlugin
 api-version: '26.1.2'
 description: Prevents abusing debug pie chart / ESP by masking hidden block entities and entities, And decoy block for messing with ESP user.
@@ -15,4 +15,6 @@ permissions:
   antipie.reload:
     default: op
   antipie.bypass:
+    default: false
+  antipie.playeresp.bypass:
     default: false
