@@ -31,6 +31,14 @@ public final class PlayerEspConfig {
     private double rayStep;
     private boolean useOccludingBlocksAsBlockers;
     private boolean liquidsBlockVisibility;
+    private boolean revealThroughThinWalls;
+    private int maxBlockingBlocksToReveal;
+    private double thinWallMaxDistance;
+    private String hidingMode;
+    private double fakeTeleportHorizontalOffset;
+    private double fakeTeleportVerticalOffset;
+    private boolean cancelHiddenTrackingPackets;
+    private boolean fallbackToBukkitHide;
     private Set<Material> additionalBlockers;
     private Set<Material> transparentWhitelist;
     private Set<GameMode> ignoredGameModes;
@@ -63,6 +71,14 @@ public final class PlayerEspConfig {
         rayStep = Math.max(0.10D, config.getDouble("visibility.ray-step", 0.25D));
         useOccludingBlocksAsBlockers = config.getBoolean("visibility.use-occluding-blocks-as-blockers", true);
         liquidsBlockVisibility = config.getBoolean("visibility.liquids-block-visibility", false);
+        revealThroughThinWalls = config.getBoolean("visibility.thin-wall-reveal.enabled", true);
+        maxBlockingBlocksToReveal = Math.max(0, config.getInt("visibility.thin-wall-reveal.max-blocking-blocks", 2));
+        thinWallMaxDistance = Math.max(0.0D, config.getDouble("visibility.thin-wall-reveal.max-distance", 32.0D));
+        hidingMode = config.getString("hiding.mode", "FAKE_TELEPORT").toUpperCase(Locale.ROOT);
+        fakeTeleportHorizontalOffset = Math.max(0.0D, config.getDouble("hiding.fake-teleport-horizontal-offset", 4096.0D));
+        fakeTeleportVerticalOffset = Math.max(64.0D, config.getDouble("hiding.fake-teleport-vertical-offset", 2048.0D));
+        cancelHiddenTrackingPackets = config.getBoolean("hiding.cancel-hidden-tracking-packets", true);
+        fallbackToBukkitHide = config.getBoolean("hiding.fallback-to-bukkit-hide", false);
         additionalBlockers = parseMaterialSet("visibility.additional-blockers");
         transparentWhitelist = parseMaterialSet("visibility.transparent-whitelist");
         ignoredGameModes = parseGameModeSet("ignore.game-modes");
@@ -114,6 +130,14 @@ public final class PlayerEspConfig {
     public double rayStep() { return rayStep; }
     public boolean useOccludingBlocksAsBlockers() { return useOccludingBlocksAsBlockers; }
     public boolean liquidsBlockVisibility() { return liquidsBlockVisibility; }
+    public boolean revealThroughThinWalls() { return revealThroughThinWalls; }
+    public int maxBlockingBlocksToReveal() { return maxBlockingBlocksToReveal; }
+    public double thinWallMaxDistance() { return thinWallMaxDistance; }
+    public String hidingMode() { return hidingMode; }
+    public double fakeTeleportHorizontalOffset() { return fakeTeleportHorizontalOffset; }
+    public double fakeTeleportVerticalOffset() { return fakeTeleportVerticalOffset; }
+    public boolean cancelHiddenTrackingPackets() { return cancelHiddenTrackingPackets; }
+    public boolean fallbackToBukkitHide() { return fallbackToBukkitHide; }
     public Set<Material> additionalBlockers() { return additionalBlockers; }
     public Set<Material> transparentWhitelist() { return transparentWhitelist; }
     public Set<GameMode> ignoredGameModes() { return ignoredGameModes; }

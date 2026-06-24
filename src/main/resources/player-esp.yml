@@ -26,11 +26,11 @@ scanner:
 visibility:
   # Above this range the module will hide/keep hidden players. The vanilla server
   # tracking range will often stop sending them anyway, but this keeps state safe.
-  max-distance: 96.0
+  max-distance: 128.0
 
   # Always show players inside this distance to avoid awkward close-range flicker
   # during melee, doors, stairs, and tight spaces.
-  close-reveal-radius: 6.0
+  close-reveal-radius: 8.0
 
   # Hide players until the first scan decides they should be visible. Stronger
   # against ESP on join/teleport/world-change, with a tiny chance of short
@@ -53,6 +53,15 @@ visibility:
   # Fluids usually should not hide players. Keep false unless you want water/lava
   # to act as visual blockers.
   liquids-block-visibility: false
+
+  # Thin-wall reveal: allows players to remain visible through only a small
+  # number of blocking blocks. This makes caves, small rooms, and close-range
+  # walls feel less like hard vanish, while still hiding players behind thicker
+  # terrain/structures.
+  thin-wall-reveal:
+    enabled: true
+    max-blocking-blocks: 2
+    max-distance: 32.0
 
   # Extra non-occluding blocks that should still block player rendering. Add doors
   # or trapdoors here if you want closed doors/trapdoors to block ESP harder.
@@ -120,6 +129,26 @@ visibility:
     - PURPLE_STAINED_GLASS_PANE
     - MAGENTA_STAINED_GLASS_PANE
     - PINK_STAINED_GLASS_PANE
+
+hiding:
+  # FAKE_TELEPORT preserves tablist entries. The target player entity is moved
+  # to a fake far-away position only for the viewer, while movement packets are
+  # cancelled until the player becomes visible again.
+  # BUKKIT_HIDE_PLAYER is the old behavior and will remove the player from tablist.
+  mode: PACKET_ENTITY_DESTROY
+
+  # Used only by FAKE_TELEPORT. Horizontal offset prevents ESP from learning the
+  # real X/Z location; vertical offset keeps the fake entity out of render range.
+  fake-teleport-horizontal-offset: 4096.0
+  fake-teleport-vertical-offset: 2048.0
+
+  # Keep true. This prevents normal movement/teleport packets from snapping the
+  # hidden player entity back to its real position on the viewer's client.
+  cancel-hidden-tracking-packets: true
+
+  # If ProtocolLib teleport packet sending fails, fallback to Bukkit hide/show.
+  # This fallback works but may hide tablist, so keep false unless necessary.
+  fallback-to-bukkit-hide: false
 
 ignore:
   # These are ignored by the module. Spectator is ignored by default because it

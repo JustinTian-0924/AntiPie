@@ -1,5 +1,13 @@
 package basementhost.randomchad;
 
+import com.comphenix.protocol.PacketType;
+import com.comphenix.protocol.ProtocolLibrary;
+import com.comphenix.protocol.ProtocolManager;
+import com.comphenix.protocol.events.ListenerPriority;
+import com.comphenix.protocol.events.PacketAdapter;
+import com.comphenix.protocol.events.PacketContainer;
+import com.comphenix.protocol.events.PacketEvent;
+import com.comphenix.protocol.reflect.StructureModifier;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -17,7 +25,9 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
@@ -30,12 +40,15 @@ public final class PlayerEspService implements Listener {
     private final Plugin plugin;
     private final PlayerEspConfig config;
     private final Map<UUID, Set<UUID>> hiddenTargetsByViewer = new ConcurrentHashMap<>();
+    private final Map<UUID, Set<Integer>> hiddenEntityIdsByViewer = new ConcurrentHashMap<>();
     private final Map<PairKey, CachedVisibility> visibilityCache = new ConcurrentHashMap<>();
 
     private BukkitTask task;
     private int scanCursor = 0;
     private long tick = 0L;
     private long lastCacheCleanupMillis = 0L;
+    private ProtocolManager protocolManager;
+    private PacketAdapter hiddenTrackingListener;
 
     public PlayerEspService(Plugin plugin, PlayerEspConfig config) {
         this.plugin = plugin;
@@ -44,6 +57,7 @@ public final class PlayerEspService implements Listener {
 
     public void start() {
         stopTaskOnly();
+        registerProtocolListener();
         tick = 0L;
         scanCursor = 0;
 
@@ -55,6 +69,7 @@ public final class PlayerEspService implements Listener {
             List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
             if (players.isEmpty()) {
                 hiddenTargetsByViewer.clear();
+                hiddenEntityIdsByViewer.clear();
                 visibilityCache.clear();
                 return;
             }
@@ -74,6 +89,7 @@ public final class PlayerEspService implements Listener {
             revealAll();
             return;
         }
+        registerProtocolListener();
         if (config.hideByDefaultUntilScanned()) {
             hideAllCandidatePairs();
         }
@@ -82,6 +98,7 @@ public final class PlayerEspService implements Listener {
 
     public void stop() {
         stopTaskOnly();
+        unregisterProtocolListener();
         revealAll();
         visibilityCache.clear();
     }
@@ -90,6 +107,80 @@ public final class PlayerEspService implements Listener {
         if (task != null) {
             task.cancel();
             task = null;
+        }
+    }
+
+    private void registerProtocolListener() {
+        unregisterProtocolListener();
+        if (!config.enabled() || !config.cancelHiddenTrackingPackets()) return;
+        if (!usesPacketEntityDestroyMode() && !usesFakeTeleportMode()) return;
+        if (Bukkit.getPluginManager().getPlugin("ProtocolLib") == null) return;
+
+        protocolManager = ProtocolLibrary.getProtocolManager();
+        List<PacketType> types = new ArrayList<>();
+
+        // Prevent a hidden player entity from reappearing through normal entity
+        // tracking packets. We intentionally do NOT cancel PLAYER_INFO packets,
+        // because those control the tab list.
+        types.add(PacketType.Play.Server.SPAWN_ENTITY);
+        addPacketTypeIfPresent(types, "NAMED_ENTITY_SPAWN");
+        types.add(PacketType.Play.Server.ENTITY_METADATA);
+        types.add(PacketType.Play.Server.ENTITY_EQUIPMENT);
+        types.add(PacketType.Play.Server.ENTITY_TELEPORT);
+        types.add(PacketType.Play.Server.REL_ENTITY_MOVE);
+        types.add(PacketType.Play.Server.REL_ENTITY_MOVE_LOOK);
+        types.add(PacketType.Play.Server.ENTITY_LOOK);
+        types.add(PacketType.Play.Server.ENTITY_VELOCITY);
+        types.add(PacketType.Play.Server.ENTITY_HEAD_ROTATION);
+        types.add(PacketType.Play.Server.ANIMATION);
+
+        hiddenTrackingListener = new PacketAdapter(plugin, ListenerPriority.HIGH, types.toArray(new PacketType[0])) {
+            @Override
+            public void onPacketSending(PacketEvent event) {
+                Player viewer = event.getPlayer();
+                if (viewer == null) return;
+
+                Integer entityId = readEntityId(event.getPacket());
+                if (entityId == null) return;
+
+                Set<Integer> hidden = hiddenEntityIdsByViewer.get(viewer.getUniqueId());
+                if (hidden != null && hidden.contains(entityId)) {
+                    event.setCancelled(true);
+                }
+            }
+        };
+        protocolManager.addPacketListener(hiddenTrackingListener);
+    }
+
+    private void addPacketTypeIfPresent(List<PacketType> types, String fieldName) {
+        try {
+            Object value = PacketType.Play.Server.class.getField(fieldName).get(null);
+            if (value instanceof PacketType packetType) {
+                types.add(packetType);
+            }
+        } catch (Throwable ignored) {
+            // Packet name not present on this ProtocolLib/Minecraft version.
+        }
+    }
+
+    private void unregisterProtocolListener() {
+        if (hiddenTrackingListener == null) return;
+        try {
+            if (protocolManager == null && Bukkit.getPluginManager().getPlugin("ProtocolLib") != null) {
+                protocolManager = ProtocolLibrary.getProtocolManager();
+            }
+            if (protocolManager != null) protocolManager.removePacketListener(hiddenTrackingListener);
+        } catch (Throwable ignored) {
+            // Plugin reload / shutdown safety.
+        }
+        hiddenTrackingListener = null;
+    }
+
+    private Integer readEntityId(PacketContainer packet) {
+        try {
+            return packet.getIntegers().read(0);
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
@@ -200,17 +291,37 @@ public final class PlayerEspService implements Listener {
 
         Vector direction = delta.normalize();
         double step = config.rayStep();
+        int allowedBlockers = allowedBlockersForDistance(distance);
+        int blockers = 0;
+        int lastX = Integer.MIN_VALUE;
+        int lastY = Integer.MIN_VALUE;
+        int lastZ = Integer.MIN_VALUE;
 
         // Skip the first/last small segment so the viewer's own eye block and
         // the target's body block do not falsely count as blockers.
         for (double travelled = 0.35D; travelled < distance - 0.35D; travelled += step) {
             Location sample = from.clone().add(direction.clone().multiply(travelled));
             Block block = world.getBlockAt(sample);
-            if (isBlockingVisibility(block)) {
-                return false;
-            }
+            if (!isBlockingVisibility(block)) continue;
+
+            int x = block.getX();
+            int y = block.getY();
+            int z = block.getZ();
+            if (x == lastX && y == lastY && z == lastZ) continue;
+
+            lastX = x;
+            lastY = y;
+            lastZ = z;
+            blockers++;
+            if (blockers > allowedBlockers) return false;
         }
         return true;
+    }
+
+    private int allowedBlockersForDistance(double distance) {
+        if (!config.revealThroughThinWalls()) return 0;
+        if (config.thinWallMaxDistance() > 0.0D && distance > config.thinWallMaxDistance()) return 0;
+        return config.maxBlockingBlocksToReveal();
     }
 
     private boolean isBlockingVisibility(Block block) {
@@ -239,9 +350,13 @@ public final class PlayerEspService implements Listener {
 
     private void hide(Player viewer, Player target) {
         Set<UUID> hidden = hiddenTargetsByViewer.computeIfAbsent(viewer.getUniqueId(), ignored -> ConcurrentHashMap.newKeySet());
-        if (hidden.add(target.getUniqueId())) {
-            viewer.hidePlayer(plugin, target);
-            if (config.debugVerbose()) {
+        Set<Integer> hiddenIds = hiddenEntityIdsByViewer.computeIfAbsent(viewer.getUniqueId(), ignored -> ConcurrentHashMap.newKeySet());
+        boolean newlyHidden = hidden.add(target.getUniqueId());
+        hiddenIds.add(target.getEntityId());
+
+        if (newlyHidden || usesFakeTeleportMode() || usesPacketEntityDestroyMode()) {
+            hideEntityButKeepTab(viewer, target);
+            if (config.debugVerbose() && newlyHidden) {
                 plugin.getLogger().info("PlayerESP hide " + target.getName() + " from " + viewer.getName());
             }
         }
@@ -252,12 +367,172 @@ public final class PlayerEspService implements Listener {
         if (hidden == null) return;
 
         if (hidden.remove(target.getUniqueId())) {
-            viewer.showPlayer(plugin, target);
+            Set<Integer> hiddenIds = hiddenEntityIdsByViewer.get(viewer.getUniqueId());
+            if (hiddenIds != null) {
+                hiddenIds.remove(target.getEntityId());
+                if (hiddenIds.isEmpty()) hiddenEntityIdsByViewer.remove(viewer.getUniqueId());
+            }
+
+            showEntityButKeepTab(viewer, target);
             if (hidden.isEmpty()) hiddenTargetsByViewer.remove(viewer.getUniqueId());
             if (config.debugVerbose()) {
                 plugin.getLogger().info("PlayerESP show " + target.getName() + " to " + viewer.getName());
             }
         }
+    }
+
+    private boolean usesFakeTeleportMode() {
+        return "FAKE_TELEPORT".equalsIgnoreCase(config.hidingMode());
+    }
+
+    private boolean usesPacketEntityDestroyMode() {
+        return "PACKET_ENTITY_DESTROY".equalsIgnoreCase(config.hidingMode())
+                || "ENTITY_DESTROY".equalsIgnoreCase(config.hidingMode())
+                || "PACKET_DESTROY".equalsIgnoreCase(config.hidingMode());
+    }
+
+    private void hideEntityButKeepTab(Player viewer, Player target) {
+        if (usesPacketEntityDestroyMode()) {
+            if (sendEntityDestroy(viewer, target)) return;
+            if (!config.fallbackToBukkitHide()) return;
+        }
+
+        if (usesFakeTeleportMode()) {
+            if (sendFakeTeleport(viewer, target)) return;
+            if (!config.fallbackToBukkitHide()) return;
+        }
+
+        // Last-resort fallback. This works for entity hiding, but vanilla clients
+        // may also remove the target from the tab list. Keep fallback disabled
+        // if tablist preservation matters.
+        viewer.hidePlayer(plugin, target);
+    }
+
+    private void showEntityButKeepTab(Player viewer, Player target) {
+        if (usesPacketEntityDestroyMode()) {
+            // Hidden state is already cleared before this method is called, so
+            // the ProtocolLib listener will no longer cancel the respawn/update.
+            if (tryProtocolUpdateEntity(viewer, target)) {
+                sendRealTeleport(viewer, target);
+                return;
+            }
+            if (sendRealTeleport(viewer, target)) return;
+            if (!config.fallbackToBukkitHide()) return;
+        }
+
+        if (usesFakeTeleportMode()) {
+            if (sendRealTeleport(viewer, target)) return;
+            if (tryProtocolUpdateEntity(viewer, target)) return;
+            if (!config.fallbackToBukkitHide()) return;
+        }
+
+        viewer.showPlayer(plugin, target);
+    }
+
+    private boolean sendEntityDestroy(Player viewer, Player target) {
+        try {
+            if (protocolManager == null) protocolManager = ProtocolLibrary.getProtocolManager();
+            PacketContainer packet = protocolManager.createPacket(PacketType.Play.Server.ENTITY_DESTROY);
+            int entityId = target.getEntityId();
+
+            boolean written = false;
+
+            // Older protocol structures used int[].
+            try {
+                packet.getIntegerArrays().write(0, new int[]{entityId});
+                written = true;
+            } catch (Throwable ignored) {
+                // Try modern IntList structure below.
+            }
+
+            if (!written) {
+                try {
+                    Object intList = Class.forName("it.unimi.dsi.fastutil.ints.IntArrayList")
+                            .getConstructor(int[].class)
+                            .newInstance((Object) new int[]{entityId});
+
+                    @SuppressWarnings({"rawtypes", "unchecked"})
+                    StructureModifier intLists = packet.getIntLists();
+                    intLists.write(0, intList);
+                    written = true;
+                } catch (Throwable ignored) {
+                    // Some ProtocolLib builds expose a different modifier layout.
+                }
+            }
+
+            if (!written) {
+                try {
+                    packet.getIntegers().write(0, entityId);
+                    written = true;
+                } catch (Throwable ignored) {
+                    // No supported destroy packet structure was found.
+                }
+            }
+
+            if (!written) return false;
+            protocolManager.sendServerPacket(viewer, packet);
+            return true;
+        } catch (Throwable ex) {
+            if (config.debugVerbose()) {
+                plugin.getLogger().warning("PlayerESP failed to send entity destroy packet: " + ex.getMessage());
+            }
+            return false;
+        }
+    }
+
+    private boolean sendFakeTeleport(Player viewer, Player target) {
+        Location real = target.getLocation();
+        double horizontal = config.fakeTeleportHorizontalOffset();
+        double vertical = config.fakeTeleportVerticalOffset();
+
+        int hash = viewer.getUniqueId().hashCode() ^ Integer.rotateLeft(target.getUniqueId().hashCode(), 13);
+        double angle = (Math.floorMod(hash, 3600) / 3600.0D) * Math.PI * 2.0D;
+        double fakeX = real.getX() + Math.cos(angle) * horizontal;
+        double fakeZ = real.getZ() + Math.sin(angle) * horizontal;
+        double fakeY = real.getWorld().getMinHeight() - vertical;
+
+        Location fake = new Location(real.getWorld(), fakeX, fakeY, fakeZ, real.getYaw(), real.getPitch());
+        return sendTeleportPacket(viewer, target, fake);
+    }
+
+    private boolean sendRealTeleport(Player viewer, Player target) {
+        return sendTeleportPacket(viewer, target, target.getLocation());
+    }
+
+    private boolean sendTeleportPacket(Player viewer, Player target, Location location) {
+        try {
+            if (protocolManager == null) protocolManager = ProtocolLibrary.getProtocolManager();
+            PacketContainer packet = protocolManager.createPacket(PacketType.Play.Server.ENTITY_TELEPORT);
+            packet.getIntegers().write(0, target.getEntityId());
+            packet.getDoubles().write(0, location.getX());
+            packet.getDoubles().write(1, location.getY());
+            packet.getDoubles().write(2, location.getZ());
+            packet.getBytes().write(0, angleToByte(location.getYaw()));
+            packet.getBytes().write(1, angleToByte(location.getPitch()));
+            packet.getBooleans().write(0, target.isOnGround());
+            protocolManager.sendServerPacket(viewer, packet);
+            return true;
+        } catch (Throwable ex) {
+            if (config.debugVerbose()) {
+                plugin.getLogger().warning("PlayerESP failed to send fake teleport packet: " + ex.getMessage());
+            }
+            return false;
+        }
+    }
+
+    private boolean tryProtocolUpdateEntity(Player viewer, Player target) {
+        try {
+            if (protocolManager == null) protocolManager = ProtocolLibrary.getProtocolManager();
+            Method method = protocolManager.getClass().getMethod("updateEntity", org.bukkit.entity.Entity.class, List.class);
+            method.invoke(protocolManager, target, Collections.singletonList(viewer));
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private byte angleToByte(float angle) {
+        return (byte) Math.floor(angle * 256.0F / 360.0F);
     }
 
     private void pruneHidden(Player viewer, Set<UUID> seen) {
@@ -268,13 +543,17 @@ public final class PlayerEspService implements Listener {
             Player target = Bukkit.getPlayer(targetId);
             if (target == null || !target.isOnline() || !seen.contains(targetId) || !shouldConsiderTarget(viewer, target)) {
                 if (target != null && target.isOnline()) {
-                    viewer.showPlayer(plugin, target);
+                    show(viewer, target);
+                } else {
+                    hidden.remove(targetId);
                 }
-                hidden.remove(targetId);
             }
         }
 
-        if (hidden.isEmpty()) hiddenTargetsByViewer.remove(viewer.getUniqueId());
+        if (hidden.isEmpty()) {
+            hiddenTargetsByViewer.remove(viewer.getUniqueId());
+            hiddenEntityIdsByViewer.remove(viewer.getUniqueId());
+        }
     }
 
     private void hideAllCandidatePairs() {
@@ -296,12 +575,13 @@ public final class PlayerEspService implements Listener {
     public void revealAllFor(Player viewer) {
         if (viewer == null) return;
         Set<UUID> hidden = hiddenTargetsByViewer.remove(viewer.getUniqueId());
+        hiddenEntityIdsByViewer.remove(viewer.getUniqueId());
         if (hidden == null) return;
 
         for (UUID targetId : hidden) {
             Player target = Bukkit.getPlayer(targetId);
             if (target != null && target.isOnline()) {
-                viewer.showPlayer(plugin, target);
+                showEntityButKeepTab(viewer, target);
             }
         }
     }
@@ -311,6 +591,7 @@ public final class PlayerEspService implements Listener {
             revealAllFor(viewer);
         }
         hiddenTargetsByViewer.clear();
+        hiddenEntityIdsByViewer.clear();
     }
 
     private void cleanupCacheIfNeeded() {
@@ -352,8 +633,12 @@ public final class PlayerEspService implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         hiddenTargetsByViewer.remove(event.getPlayer().getUniqueId());
+        hiddenEntityIdsByViewer.remove(event.getPlayer().getUniqueId());
         for (Set<UUID> hidden : hiddenTargetsByViewer.values()) {
             hidden.remove(event.getPlayer().getUniqueId());
+        }
+        for (Set<Integer> hiddenIds : hiddenEntityIdsByViewer.values()) {
+            hiddenIds.remove(event.getPlayer().getEntityId());
         }
         visibilityCache.keySet().removeIf(key -> key.viewerId.equals(event.getPlayer().getUniqueId()) || key.targetId.equals(event.getPlayer().getUniqueId()));
     }
