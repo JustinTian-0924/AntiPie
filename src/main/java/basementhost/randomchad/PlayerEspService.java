@@ -84,12 +84,12 @@ public final class PlayerEspService implements Listener {
 
     public void restart() {
         stopTaskOnly();
+        unregisterProtocolListener();
         visibilityCache.clear();
         if (!config.enabled()) {
             revealAll();
             return;
         }
-        registerProtocolListener();
         if (config.hideByDefaultUntilScanned()) {
             hideAllCandidatePairs();
         }
@@ -123,7 +123,12 @@ public final class PlayerEspService implements Listener {
         // tracking packets. We intentionally do NOT cancel PLAYER_INFO packets,
         // because those control the tab list.
         types.add(PacketType.Play.Server.SPAWN_ENTITY);
-        addPacketTypeIfPresent(types, "NAMED_ENTITY_SPAWN");
+        // NAMED_ENTITY_SPAWN exists as an old compatibility constant on some
+        // ProtocolLib builds, but is unregistered on modern Minecraft versions.
+        // Adding an unregistered PacketType causes the reload warning:
+        // "tried to register listener for unknown packet NAMED_ENTITY_SPAWN".
+        // Only add it when ProtocolLib reports it as usable.
+        addPacketTypeIfUsable(types, "NAMED_ENTITY_SPAWN");
         types.add(PacketType.Play.Server.ENTITY_METADATA);
         types.add(PacketType.Play.Server.ENTITY_EQUIPMENT);
         types.add(PacketType.Play.Server.ENTITY_TELEPORT);
@@ -152,15 +157,35 @@ public final class PlayerEspService implements Listener {
         protocolManager.addPacketListener(hiddenTrackingListener);
     }
 
-    private void addPacketTypeIfPresent(List<PacketType> types, String fieldName) {
+    private void addPacketTypeIfUsable(List<PacketType> types, String fieldName) {
         try {
             Object value = PacketType.Play.Server.class.getField(fieldName).get(null);
-            if (value instanceof PacketType packetType) {
-                types.add(packetType);
-            }
+            if (!(value instanceof PacketType packetType)) return;
+            if (!isUsablePacketType(packetType)) return;
+            types.add(packetType);
         } catch (Throwable ignored) {
             // Packet name not present on this ProtocolLib/Minecraft version.
         }
+    }
+
+    private boolean isUsablePacketType(PacketType packetType) {
+        try {
+            Method method = PacketType.class.getMethod("isSupported");
+            Object result = method.invoke(packetType);
+            if (result instanceof Boolean supported) return supported;
+        } catch (Throwable ignored) {
+            // Older ProtocolLib builds may not expose isSupported().
+        }
+
+        // Last-resort guard for ProtocolLib builds where the field exists but
+        // the packet is explicitly marked unregistered in toString().
+        try {
+            String text = String.valueOf(packetType).toLowerCase(java.util.Locale.ROOT);
+            if (text.contains("unregistered") || text.contains("unknown")) return false;
+        } catch (Throwable ignored) {
+            // Keep compatibility with unusual ProtocolLib builds.
+        }
+        return true;
     }
 
     private void unregisterProtocolListener() {
