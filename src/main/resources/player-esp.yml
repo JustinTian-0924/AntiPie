@@ -1,0 +1,168 @@
+# AntiPie Player ESP Protection
+# Separate module/config from the base AntiPie config.
+# Goal: if a normal, non-transparent block is between two players, the target
+# player is hidden from the viewer so ESP clients do not receive a renderable
+# player entity.
+
+enabled: true
+
+worlds:
+  include: []
+  exclude: []
+
+permissions:
+  bypass: antipie.playeresp.bypass
+
+scanner:
+  # Separate round-robin scanner. Keep this relatively fast; player ESP is more
+  # sensitive than block ESP, but the module only checks player-player pairs.
+  interval-ticks: 2
+  max-viewers-per-tick: 3
+
+  # Short cache for pair visibility results. 150-300ms is usually enough to cut
+  # duplicate ray checks without making combat/player visibility feel stale.
+  visibility-cache-ttl-ms: 200
+
+visibility:
+  # Above this range the module will hide/keep hidden players. The vanilla server
+  # tracking range will often stop sending them anyway, but this keeps state safe.
+  max-distance: 128.0
+
+  # Always show players inside this distance to avoid awkward close-range flicker
+  # during melee, doors, stairs, and tight spaces.
+  close-reveal-radius: 8.0
+
+  # Hide players until the first scan decides they should be visible. Stronger
+  # against ESP on join/teleport/world-change, with a tiny chance of short
+  # invisible delay after teleporting into a visible area.
+  hide-by-default-until-scanned: true
+
+  # Reveal if at least one of these target sample rays is clear.
+  # EYES_ONLY is cheaper but stricter. FULL_BODY is more forgiving around slabs,
+  # stairs, windows, and uneven terrain.
+  sample-mode: FULL_BODY
+
+  # Manual ray step. Lower = more accurate, higher = cheaper. 0.25 is a good
+  # balance for player-to-player visibility.
+  ray-step: 0.25
+
+  # Treat Material#isOccluding blocks as blockers. This means stone/dirt/wood/etc
+  # block player rendering, while glass and many transparent blocks do not.
+  use-occluding-blocks-as-blockers: true
+
+  # Fluids usually should not hide players. Keep false unless you want water/lava
+  # to act as visual blockers.
+  liquids-block-visibility: false
+
+  # Thin-wall reveal: allows players to remain visible through only a small
+  # number of blocking blocks. This makes caves, small rooms, and close-range
+  # walls feel less like hard vanish, while still hiding players behind thicker
+  # terrain/structures.
+  thin-wall-reveal:
+    enabled: true
+    max-blocking-blocks: 2
+    max-distance: 32.0
+
+  # Extra non-occluding blocks that should still block player rendering. Add doors
+  # or trapdoors here if you want closed doors/trapdoors to block ESP harder.
+  additional-blockers:
+    - OAK_DOOR
+    - SPRUCE_DOOR
+    - BIRCH_DOOR
+    - JUNGLE_DOOR
+    - ACACIA_DOOR
+    - DARK_OAK_DOOR
+    - MANGROVE_DOOR
+    - CHERRY_DOOR
+    - BAMBOO_DOOR
+    - CRIMSON_DOOR
+    - WARPED_DOOR
+    - IRON_DOOR
+    - OAK_TRAPDOOR
+    - SPRUCE_TRAPDOOR
+    - BIRCH_TRAPDOOR
+    - JUNGLE_TRAPDOOR
+    - ACACIA_TRAPDOOR
+    - DARK_OAK_TRAPDOOR
+    - MANGROVE_TRAPDOOR
+    - CHERRY_TRAPDOOR
+    - BAMBOO_TRAPDOOR
+    - CRIMSON_TRAPDOOR
+    - WARPED_TRAPDOOR
+    - IRON_TRAPDOOR
+
+  # Materials that should never block player visibility, even if some API reports
+  # them oddly. Keep glass here for predictable behavior.
+  transparent-whitelist:
+    - GLASS
+    - TINTED_GLASS
+    - WHITE_STAINED_GLASS
+    - LIGHT_GRAY_STAINED_GLASS
+    - GRAY_STAINED_GLASS
+    - BLACK_STAINED_GLASS
+    - BROWN_STAINED_GLASS
+    - RED_STAINED_GLASS
+    - ORANGE_STAINED_GLASS
+    - YELLOW_STAINED_GLASS
+    - LIME_STAINED_GLASS
+    - GREEN_STAINED_GLASS
+    - CYAN_STAINED_GLASS
+    - LIGHT_BLUE_STAINED_GLASS
+    - BLUE_STAINED_GLASS
+    - PURPLE_STAINED_GLASS
+    - MAGENTA_STAINED_GLASS
+    - PINK_STAINED_GLASS
+    - GLASS_PANE
+    - WHITE_STAINED_GLASS_PANE
+    - LIGHT_GRAY_STAINED_GLASS_PANE
+    - GRAY_STAINED_GLASS_PANE
+    - BLACK_STAINED_GLASS_PANE
+    - BROWN_STAINED_GLASS_PANE
+    - RED_STAINED_GLASS_PANE
+    - ORANGE_STAINED_GLASS_PANE
+    - YELLOW_STAINED_GLASS_PANE
+    - LIME_STAINED_GLASS_PANE
+    - GREEN_STAINED_GLASS_PANE
+    - CYAN_STAINED_GLASS_PANE
+    - LIGHT_BLUE_STAINED_GLASS_PANE
+    - BLUE_STAINED_GLASS_PANE
+    - PURPLE_STAINED_GLASS_PANE
+    - MAGENTA_STAINED_GLASS_PANE
+    - PINK_STAINED_GLASS_PANE
+
+hiding:
+  # PACKET_ENTITY_DESTROY preserves tablist entries and removes only the world
+  # entity from the viewer client. This is the recommended mode.
+  #
+  # FAKE_TELEPORT is experimental: it moves hidden player entities to a fake far
+  # location, but some clients/server versions may still render them incorrectly.
+  #
+  # BUKKIT_HIDE_PLAYER is the old fallback. It usually hides the world entity,
+  # but vanilla clients may also remove the target from tablist.
+  mode: PACKET_ENTITY_DESTROY
+
+  # Used only by FAKE_TELEPORT. Ignored by PACKET_ENTITY_DESTROY. Horizontal
+  # offset prevents ESP from learning the real X/Z location; vertical offset
+  # keeps the fake entity out of render range.
+  fake-teleport-horizontal-offset: 4096.0
+  fake-teleport-vertical-offset: 2048.0
+
+  # Keep true. This prevents normal movement/teleport packets from snapping the
+  # hidden player entity back to its real position on the viewer's client.
+  cancel-hidden-tracking-packets: true
+
+  # If ProtocolLib teleport packet sending fails, fallback to Bukkit hide/show.
+  # This fallback works but may hide tablist, so keep false unless necessary.
+  fallback-to-bukkit-hide: false
+
+ignore:
+  # These are ignored by the module. Spectator is ignored by default because it
+  # is often used by staff or plugins.
+  game-modes:
+    - SPECTATOR
+
+  # If true, ops bypass the module in addition to the explicit bypass permission.
+  ops-bypass: true
+
+debug:
+  verbose: false

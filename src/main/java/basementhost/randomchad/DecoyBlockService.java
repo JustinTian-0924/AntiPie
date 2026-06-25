@@ -284,6 +284,12 @@ public final class DecoyBlockService implements Listener {
         decoysByPlayer.clear();
     }
 
+    public boolean isDecoyFor(Player player, Block block) {
+        if (player == null || block == null) return false;
+        Map<BlockKey, Material> decoys = decoysByPlayer.get(player.getUniqueId());
+        return decoys != null && decoys.containsKey(BlockKey.of(block));
+    }
+
     public int decoyCount(Player player) {
         Map<BlockKey, Material> decoys = decoysByPlayer.get(player.getUniqueId());
         return decoys == null ? 0 : decoys.size();

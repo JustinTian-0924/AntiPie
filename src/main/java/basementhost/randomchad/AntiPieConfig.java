@@ -53,26 +53,34 @@ public final class AntiPieConfig {
     private double nonTileScanRadius;
     private int nonTileVerticalRadius;
     private int nonTileMaxBlocksPerScan;
-    private String nonTileVisibilityMode;
+    private int nonTileChunksPerScan;
+    private long nonTileScanIntervalTicks;
+    private boolean nonTileAsyncIndexing;
+    private boolean nonTileScanOnChunkSend;
+    private boolean nonTileForceMaskWhenFound;
     private double nonTileRevealHorizontalRadius;
-    private int nonTileRevealVerticalRadius;
-    private int pruneMaxBlocksPerScan;
-    private boolean targetIndexEnabled;
-    private boolean targetIndexIndexNonTileOnEvents;
-    private boolean targetIndexForgetUnloadedChunks;
-    private boolean asyncEnabled;
-    private int asyncWorkerThreads;
-    private int asyncMaxQueuedJobs;
-    private long asyncResultMaxAgeMillis;
-    private int asyncMaxSyncLosPerApply;
-    private boolean asyncLosEnabled;
-    private boolean asyncOcclusionSnapshotEnabled;
-    private int asyncOcclusionMaxTargetsPerSnapshot;
-    private int asyncOcclusionMaxBlockReadsPerSnapshot;
-    private boolean asyncOcclusionUnknownFallbackSync;
-    private boolean asyncConservativeInitialMask;
+    private double nonTileRevealVerticalRadius;
+
     private PlaceholderProfile defaultPlaceholderProfile;
     private Map<String, PlaceholderProfile> worldPlaceholderProfiles;
+    private boolean nonTileDecoyEnabled;
+    private long nonTileDecoyScanIntervalTicks;
+    private int nonTileDecoyTargetBlocksPerPlayer;
+    private int nonTileDecoyMaxBlocksPerPlayer;
+    private int nonTileDecoyNewGroupsPerScan;
+    private int nonTileDecoyMaxBlocksAppliedPerScan;
+    private int nonTileDecoyGroupMinBlocks;
+    private int nonTileDecoyGroupMaxBlocks;
+    private double nonTileDecoyMinDistance;
+    private double nonTileDecoyMaxDistance;
+    private int nonTileDecoyMinYOffset;
+    private int nonTileDecoyMaxYOffset;
+    private boolean nonTileDecoyRequireSolidRealBlock;
+    private boolean nonTileDecoyRequireNotVisible;
+    private boolean nonTileDecoyAvoidRealMaskMaterials;
+    private boolean nonTileDecoyAvoidExistingMaskedOrDecoy;
+    private boolean nonTileDecoyRemoveWhenVisible;
+    private List<Material> nonTileDecoyFakeMaterials;
     private Set<EntityType> suppressTypes;
 
     private boolean obfuscationEnabled;
@@ -93,6 +101,25 @@ public final class AntiPieConfig {
     private int obfuscationMaxNewLosChecksPerScan;
     private boolean obfuscationCheapFovBeforeLos;
     private List<Material> obfuscationFakeMaterials;
+
+
+    private boolean flashObfuscationEnabled;
+    private long flashObfuscationScanIntervalTicks;
+    private String flashObfuscationPlacementMode;
+    private double flashObfuscationEdgeBand;
+    private int flashObfuscationFlashesPerScan;
+    private int flashObfuscationCandidateAttemptsPerScan;
+    private int flashObfuscationMinLifetimeTicks;
+    private int flashObfuscationMaxLifetimeTicks;
+    private double flashObfuscationMinDistance;
+    private double flashObfuscationMaxDistance;
+    private int flashObfuscationMinYOffset;
+    private int flashObfuscationMaxYOffset;
+    private boolean flashObfuscationRequireSolidRealBlock;
+    private boolean flashObfuscationRequireNotVisible;
+    private boolean flashObfuscationAvoidRealMaskMaterials;
+    private boolean flashObfuscationAvoidExistingMaskedOrDecoy;
+    private List<Material> flashObfuscationFakeMaterials;
 
     public AntiPieConfig(Plugin plugin) {
         this.plugin = plugin;
@@ -145,29 +172,53 @@ public final class AntiPieConfig {
         nonTileMaskMaterials = parseMaterialSet("block-entities.non-tile-mask-materials", false);
         nonTileScanRadius = Math.min(maxDistance, Math.max(0.0D, c.getDouble("block-entities.non-tile-scan-radius", 48.0D)));
         nonTileVerticalRadius = Math.max(1, c.getInt("block-entities.non-tile-vertical-radius", 32));
-        nonTileMaxBlocksPerScan = Math.max(0, c.getInt("block-entities.non-tile-max-blocks-per-scan", 2048));
-        nonTileVisibilityMode = c.getString("block-entities.non-tile-visibility-mode", "DISTANCE_ONLY").toUpperCase(Locale.ROOT);
-        nonTileRevealHorizontalRadius = Math.max(0.0D, c.getDouble("block-entities.non-tile-reveal-horizontal-radius", 48.0D));
-        nonTileRevealVerticalRadius = Math.max(0, c.getInt("block-entities.non-tile-reveal-vertical-radius", 16));
-        pruneMaxBlocksPerScan = Math.max(0, c.getInt("block-entities.prune-max-blocks-per-scan", 256));
+        nonTileMaxBlocksPerScan = Math.max(0, c.getInt("block-entities.non-tile-max-blocks-per-scan", 65536));
+        nonTileChunksPerScan = Math.max(1, c.getInt("block-entities.non-tile-chunks-per-scan", 1));
+        nonTileScanIntervalTicks = Math.max(1L, c.getLong("block-entities.non-tile-scan-interval-ticks", 20L));
+        nonTileAsyncIndexing = c.getBoolean("block-entities.non-tile-async-indexing", true);
+        nonTileScanOnChunkSend = c.getBoolean("block-entities.non-tile-scan-on-chunk-send", false);
+        nonTileForceMaskWhenFound = c.getBoolean("block-entities.non-tile-force-mask-when-found", true);
+        nonTileRevealHorizontalRadius = Math.max(0.0D, c.getDouble("block-entities.non-tile-reveal-horizontal-radius", 12.0D));
+        nonTileRevealVerticalRadius = Math.max(0.0D, c.getDouble("block-entities.non-tile-reveal-vertical-radius", 8.0D));
 
-        targetIndexEnabled = c.getBoolean("target-index.enabled", true);
-        targetIndexIndexNonTileOnEvents = c.getBoolean("target-index.index-non-tile-on-block-events", true);
-        targetIndexForgetUnloadedChunks = c.getBoolean("target-index.forget-unloaded-chunks", true);
-
-        asyncEnabled = c.getBoolean("async.enabled", true);
-        asyncWorkerThreads = parseWorkerThreads(c.getString("async.worker-threads", "auto"));
-        asyncMaxQueuedJobs = Math.max(1, c.getInt("async.max-queued-jobs", 64));
-        asyncResultMaxAgeMillis = Math.max(50L, c.getLong("async.result-max-age-ms", 500L));
-        asyncMaxSyncLosPerApply = Math.max(32, c.getInt("async.max-sync-los-per-apply", 96));
-        asyncLosEnabled = c.getBoolean("async.async-los", false);
-        asyncOcclusionSnapshotEnabled = c.getBoolean("async.occlusion-snapshot-enabled", false);
-        asyncOcclusionMaxTargetsPerSnapshot = Math.max(16, c.getInt("async.occlusion-max-targets-per-snapshot", 256));
-        asyncOcclusionMaxBlockReadsPerSnapshot = Math.max(1024, c.getInt("async.occlusion-max-block-reads-per-snapshot", 12000));
-        asyncOcclusionUnknownFallbackSync = c.getBoolean("async.occlusion-unknown-fallback-sync", false);
-        asyncConservativeInitialMask = c.getBoolean("async.conservative-initial-mask", true);
 
         parsePlaceholderProfiles(c.getConfigurationSection("block-entities.placeholders"));
+
+        nonTileDecoyEnabled = c.getBoolean("non-tile-obfuscation.enabled", true);
+        nonTileDecoyScanIntervalTicks = Math.max(1L, c.getLong("non-tile-obfuscation.scan-interval-ticks", 40L));
+        nonTileDecoyTargetBlocksPerPlayer = Math.max(0, c.getInt("non-tile-obfuscation.target-blocks-per-player", 192));
+        nonTileDecoyMaxBlocksPerPlayer = Math.max(0, c.getInt("non-tile-obfuscation.max-blocks-per-player", 256));
+        if (nonTileDecoyMaxBlocksPerPlayer < nonTileDecoyTargetBlocksPerPlayer) {
+            nonTileDecoyMaxBlocksPerPlayer = nonTileDecoyTargetBlocksPerPlayer;
+        }
+        nonTileDecoyNewGroupsPerScan = Math.max(0, c.getInt("non-tile-obfuscation.new-groups-per-scan", 2));
+        nonTileDecoyMaxBlocksAppliedPerScan = Math.max(0, c.getInt("non-tile-obfuscation.max-blocks-applied-per-scan", 48));
+        nonTileDecoyGroupMinBlocks = Math.max(2, c.getInt("non-tile-obfuscation.group-min-blocks", 8));
+        nonTileDecoyGroupMaxBlocks = Math.max(nonTileDecoyGroupMinBlocks, c.getInt("non-tile-obfuscation.group-max-blocks", 24));
+        nonTileDecoyMinDistance = Math.min(maxDistance, Math.max(0.0D, c.getDouble("non-tile-obfuscation.min-distance", 24.0D)));
+        nonTileDecoyMaxDistance = Math.min(maxDistance, Math.max(nonTileDecoyMinDistance + 1.0D, c.getDouble("non-tile-obfuscation.max-distance", Math.min(192.0D, maxDistance))));
+        nonTileDecoyMinYOffset = c.getInt("non-tile-obfuscation.min-y-offset", -48);
+        nonTileDecoyMaxYOffset = c.getInt("non-tile-obfuscation.max-y-offset", 64);
+        if (nonTileDecoyMaxYOffset < nonTileDecoyMinYOffset) {
+            int tmp = nonTileDecoyMinYOffset;
+            nonTileDecoyMinYOffset = nonTileDecoyMaxYOffset;
+            nonTileDecoyMaxYOffset = tmp;
+        }
+        nonTileDecoyRequireSolidRealBlock = c.getBoolean("non-tile-obfuscation.require-solid-real-block", true);
+        nonTileDecoyRequireNotVisible = c.getBoolean("non-tile-obfuscation.require-not-visible", true);
+        nonTileDecoyAvoidRealMaskMaterials = c.getBoolean("non-tile-obfuscation.avoid-real-mask-materials", true);
+        nonTileDecoyAvoidExistingMaskedOrDecoy = c.getBoolean("non-tile-obfuscation.avoid-existing-masked-or-decoy", true);
+        nonTileDecoyRemoveWhenVisible = c.getBoolean("non-tile-obfuscation.remove-when-visible", true);
+        nonTileDecoyFakeMaterials = new ArrayList<>();
+        for (String name : c.getStringList("non-tile-obfuscation.fake-materials")) {
+            Material material = parseMaterial(name, "non-tile-obfuscation.fake-materials", false);
+            if (material != null) nonTileDecoyFakeMaterials.add(material);
+        }
+        if (nonTileDecoyFakeMaterials.isEmpty()) {
+            // Fall back to the configured real non-tile targets if the fake list
+            // is omitted. This keeps older configs working.
+            nonTileDecoyFakeMaterials.addAll(nonTileMaskMaterials);
+        }
 
         suppressTypes = new HashSet<>();
         for (String name : c.getStringList("entities.suppress-types")) {
@@ -208,6 +259,38 @@ public final class AntiPieConfig {
         for (String name : c.getStringList("obfuscation.fake-materials")) {
             Material material = parseMaterial(name, "obfuscation.fake-materials", false);
             if (material != null) obfuscationFakeMaterials.add(material);
+        }
+
+
+        flashObfuscationEnabled = c.getBoolean("flash-obfuscation.enabled", false);
+        flashObfuscationScanIntervalTicks = Math.max(1L, c.getLong("flash-obfuscation.scan-interval-ticks", 10L));
+        flashObfuscationPlacementMode = c.getString("flash-obfuscation.placement-mode", "EDGE_BAND").toUpperCase(Locale.ROOT);
+        flashObfuscationEdgeBand = Math.max(1.0D, c.getDouble("flash-obfuscation.edge-band", 18.0D));
+        flashObfuscationFlashesPerScan = Math.max(0, c.getInt("flash-obfuscation.flashes-per-scan", 2));
+        flashObfuscationCandidateAttemptsPerScan = Math.max(0, c.getInt("flash-obfuscation.candidate-attempts-per-scan", 32));
+        flashObfuscationMinLifetimeTicks = Math.max(1, c.getInt("flash-obfuscation.min-lifetime-ticks", 1));
+        flashObfuscationMaxLifetimeTicks = Math.max(flashObfuscationMinLifetimeTicks, c.getInt("flash-obfuscation.max-lifetime-ticks", 5));
+        flashObfuscationMinDistance = Math.min(maxDistance, Math.max(0.0D, c.getDouble("flash-obfuscation.min-distance", 16.0D)));
+        flashObfuscationMaxDistance = Math.min(maxDistance, Math.max(flashObfuscationMinDistance, c.getDouble("flash-obfuscation.max-distance", Math.min(96.0D, maxDistance))));
+        flashObfuscationMinYOffset = c.getInt("flash-obfuscation.min-y-offset", -24);
+        flashObfuscationMaxYOffset = c.getInt("flash-obfuscation.max-y-offset", 24);
+        if (flashObfuscationMaxYOffset < flashObfuscationMinYOffset) {
+            int tmp = flashObfuscationMinYOffset;
+            flashObfuscationMinYOffset = flashObfuscationMaxYOffset;
+            flashObfuscationMaxYOffset = tmp;
+        }
+        flashObfuscationRequireSolidRealBlock = c.getBoolean("flash-obfuscation.require-solid-real-block", true);
+        flashObfuscationRequireNotVisible = c.getBoolean("flash-obfuscation.require-not-visible", true);
+        flashObfuscationAvoidRealMaskMaterials = c.getBoolean("flash-obfuscation.avoid-real-mask-materials", true);
+        flashObfuscationAvoidExistingMaskedOrDecoy = c.getBoolean("flash-obfuscation.avoid-existing-masked-or-decoy", true);
+
+        flashObfuscationFakeMaterials = new ArrayList<>();
+        for (String name : c.getStringList("flash-obfuscation.fake-materials")) {
+            Material material = parseMaterial(name, "flash-obfuscation.fake-materials", false);
+            if (material != null) flashObfuscationFakeMaterials.add(material);
+        }
+        if (flashObfuscationFakeMaterials.isEmpty()) {
+            flashObfuscationFakeMaterials.addAll(obfuscationFakeMaterials);
         }
     }
 
@@ -409,22 +492,31 @@ public final class AntiPieConfig {
     public double nonTileScanRadius() { return nonTileScanRadius; }
     public int nonTileVerticalRadius() { return nonTileVerticalRadius; }
     public int nonTileMaxBlocksPerScan() { return nonTileMaxBlocksPerScan; }
-    public String nonTileVisibilityMode() { return nonTileVisibilityMode; }
+    public int nonTileChunksPerScan() { return nonTileChunksPerScan; }
+    public long nonTileScanIntervalTicks() { return nonTileScanIntervalTicks; }
+    public boolean nonTileAsyncIndexing() { return nonTileAsyncIndexing; }
+    public boolean nonTileScanOnChunkSend() { return nonTileScanOnChunkSend; }
+    public boolean nonTileForceMaskWhenFound() { return nonTileForceMaskWhenFound; }
     public double nonTileRevealHorizontalRadius() { return nonTileRevealHorizontalRadius; }
-    public int nonTileRevealVerticalRadius() { return nonTileRevealVerticalRadius; }
-    public boolean targetIndexEnabled() { return targetIndexEnabled; }
-    public boolean targetIndexIndexNonTileOnEvents() { return targetIndexIndexNonTileOnEvents; }
-    public boolean targetIndexForgetUnloadedChunks() { return targetIndexForgetUnloadedChunks; }
-    public boolean asyncEnabled() { return asyncEnabled; }
-    public int asyncWorkerThreads() { return asyncWorkerThreads; }
-    public int asyncMaxQueuedJobs() { return asyncMaxQueuedJobs; }
-    public long asyncResultMaxAgeMillis() { return asyncResultMaxAgeMillis; }
-    public int asyncMaxSyncLosPerApply() { return asyncMaxSyncLosPerApply; }
-    public boolean asyncLosEnabled() { return asyncLosEnabled; }
-    public boolean asyncOcclusionSnapshotEnabled() { return asyncOcclusionSnapshotEnabled; }
-    public int asyncOcclusionMaxTargetsPerSnapshot() { return asyncOcclusionMaxTargetsPerSnapshot; }
-    public int asyncOcclusionMaxBlockReadsPerSnapshot() { return asyncOcclusionMaxBlockReadsPerSnapshot; }
-    public boolean asyncOcclusionUnknownFallbackSync() { return asyncOcclusionUnknownFallbackSync; }
+    public double nonTileRevealVerticalRadius() { return nonTileRevealVerticalRadius; }
+    public boolean nonTileDecoyEnabled() { return nonTileDecoyEnabled; }
+    public long nonTileDecoyScanIntervalTicks() { return nonTileDecoyScanIntervalTicks; }
+    public int nonTileDecoyTargetBlocksPerPlayer() { return nonTileDecoyTargetBlocksPerPlayer; }
+    public int nonTileDecoyMaxBlocksPerPlayer() { return nonTileDecoyMaxBlocksPerPlayer; }
+    public int nonTileDecoyNewGroupsPerScan() { return nonTileDecoyNewGroupsPerScan; }
+    public int nonTileDecoyMaxBlocksAppliedPerScan() { return nonTileDecoyMaxBlocksAppliedPerScan; }
+    public int nonTileDecoyGroupMinBlocks() { return nonTileDecoyGroupMinBlocks; }
+    public int nonTileDecoyGroupMaxBlocks() { return nonTileDecoyGroupMaxBlocks; }
+    public double nonTileDecoyMinDistance() { return nonTileDecoyMinDistance; }
+    public double nonTileDecoyMaxDistance() { return nonTileDecoyMaxDistance; }
+    public int nonTileDecoyMinYOffset() { return nonTileDecoyMinYOffset; }
+    public int nonTileDecoyMaxYOffset() { return nonTileDecoyMaxYOffset; }
+    public boolean nonTileDecoyRequireSolidRealBlock() { return nonTileDecoyRequireSolidRealBlock; }
+    public boolean nonTileDecoyRequireNotVisible() { return nonTileDecoyRequireNotVisible; }
+    public boolean nonTileDecoyAvoidRealMaskMaterials() { return nonTileDecoyAvoidRealMaskMaterials; }
+    public boolean nonTileDecoyAvoidExistingMaskedOrDecoy() { return nonTileDecoyAvoidExistingMaskedOrDecoy; }
+    public boolean nonTileDecoyRemoveWhenVisible() { return nonTileDecoyRemoveWhenVisible; }
+    public List<Material> nonTileDecoyFakeMaterials() { return nonTileDecoyFakeMaterials; }
     public Set<EntityType> suppressTypes() { return suppressTypes; }
 
     public boolean obfuscationEnabled() { return obfuscationEnabled; }
@@ -445,6 +537,25 @@ public final class AntiPieConfig {
     public int obfuscationMaxNewLosChecksPerScan() { return obfuscationMaxNewLosChecksPerScan; }
     public boolean obfuscationCheapFovBeforeLos() { return obfuscationCheapFovBeforeLos; }
     public List<Material> obfuscationFakeMaterials() { return obfuscationFakeMaterials; }
+
+
+    public boolean flashObfuscationEnabled() { return flashObfuscationEnabled; }
+    public long flashObfuscationScanIntervalTicks() { return flashObfuscationScanIntervalTicks; }
+    public String flashObfuscationPlacementMode() { return flashObfuscationPlacementMode; }
+    public double flashObfuscationEdgeBand() { return flashObfuscationEdgeBand; }
+    public int flashObfuscationFlashesPerScan() { return flashObfuscationFlashesPerScan; }
+    public int flashObfuscationCandidateAttemptsPerScan() { return flashObfuscationCandidateAttemptsPerScan; }
+    public int flashObfuscationMinLifetimeTicks() { return flashObfuscationMinLifetimeTicks; }
+    public int flashObfuscationMaxLifetimeTicks() { return flashObfuscationMaxLifetimeTicks; }
+    public double flashObfuscationMinDistance() { return flashObfuscationMinDistance; }
+    public double flashObfuscationMaxDistance() { return flashObfuscationMaxDistance; }
+    public int flashObfuscationMinYOffset() { return flashObfuscationMinYOffset; }
+    public int flashObfuscationMaxYOffset() { return flashObfuscationMaxYOffset; }
+    public boolean flashObfuscationRequireSolidRealBlock() { return flashObfuscationRequireSolidRealBlock; }
+    public boolean flashObfuscationRequireNotVisible() { return flashObfuscationRequireNotVisible; }
+    public boolean flashObfuscationAvoidRealMaskMaterials() { return flashObfuscationAvoidRealMaskMaterials; }
+    public boolean flashObfuscationAvoidExistingMaskedOrDecoy() { return flashObfuscationAvoidExistingMaskedOrDecoy; }
+    public List<Material> flashObfuscationFakeMaterials() { return flashObfuscationFakeMaterials; }
 
     private record PlaceholderProfile(Material fallback, List<Material> pool, Map<Material, Material> overrides) {}
 }

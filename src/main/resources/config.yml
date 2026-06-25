@@ -249,6 +249,146 @@ obfuscation:
     - COMPARATOR
     - OBSERVER
 
+
+non-tile-obfuscation:
+  # Fake non-tile functional-block patterns. This does NOT search for real rails
+  # or redstone. It creates client-side fake rail/redstone/piston-like layouts
+  # arranged like player-made bases, so ESP users see many non-tile targets.
+  enabled: true
+
+  # Low frequency; pattern planning is async, main thread only validates and
+  # applies a capped number of block changes.
+  scan-interval-ticks: 40
+
+  # Total persistent fake non-tile blocks per player. These are grouped into
+  # lines/grids/L-shapes/wall faces, not scattered randomly.
+  target-blocks-per-player: 128
+  max-blocks-per-player: 256
+
+  # Each async planning run creates this many new groups. Main thread application
+  # is capped separately to avoid packet and block-change spikes.
+  new-groups-per-scan: 2
+  max-blocks-applied-per-scan: 48
+
+  # Size of each generated group. Example: 8-24 rail/redstone blocks in a line,
+  # several parallel lines, a grid, or a small piston/observer wall.
+  group-min-blocks: 8
+  group-max-blocks: 24
+
+  # Placement range around the player. Keep this similar to ESP/PieChart ranges,
+  # but not too close to normal gameplay.
+  min-distance: 64.0
+  max-distance: 192.0
+  min-y-offset: -56
+  max-y-offset: 32
+
+  # Safer defaults: place fake patterns on/inside solid cover and remove them
+  # when a normal player can see the position.
+  require-solid-real-block: true
+  require-not-visible: true
+  remove-when-visible: true
+
+  # Do not fight with real masks, persistent container decoys, or visible builds.
+  avoid-real-mask-materials: true
+  avoid-existing-masked-or-decoy: true
+
+  fake-materials:
+    - RAIL
+    - POWERED_RAIL
+    - DETECTOR_RAIL
+    - ACTIVATOR_RAIL
+    - REDSTONE_WIRE
+    - REPEATER
+    - COMPARATOR
+    - OBSERVER
+    - PISTON
+    - STICKY_PISTON
+    - TARGET
+    - SCULK_SENSOR
+    - CALIBRATED_SCULK_SENSOR
+    # Brightness
+    - GLOWSTONE
+    - SEA_LANTERN
+    - SHROOMLIGHT
+    - OCHRE_FROGLIGHT
+    - VERDANT_FROGLIGHT
+    - PEARLESCENT_FROGLIGHT
+    - SOUL_SAND
+    - MAGMA_BLOCK
+    - JACK_O_LANTERN
+    - BOOKSHELF
+    - STONE_BUTTON
+    - OAK_BUTTON
+    - SPRUCE_BUTTON
+    - BIRCH_BUTTON
+    - JUNGLE_BUTTON
+    - ACACIA_BUTTON
+    - DARK_OAK_BUTTON
+    - MANGROVE_BUTTON
+    - CHERRY_BUTTON
+    - BAMBOO_BUTTON
+    - CRIMSON_BUTTON
+    - WARPED_BUTTON
+flash-obfuscation:
+  # Very short client-side fake block flickers. Designed to confuse ESP users
+  # trying to locate real masked blocks by watching boundary appear/disappear.
+  enabled: true
+
+  # Run through the same round-robin player budget. 8-15 ticks is enough.
+  scan-interval-ticks: 10
+
+  # EDGE_BAND = generate flashes near max-distance boundary.
+  # RANDOM = generate flashes across min-distance..max-distance.
+  placement-mode: EDGE_BAND
+  edge-band: 18.0
+
+  # How many flash blocks to create per flash scan per processed player.
+  # Keep small; these are intentionally frequent and short-lived.
+  flashes-per-scan: 2
+  candidate-attempts-per-scan: 32
+
+  # Flash lifetime. 1-4 ticks matches your requested behavior.
+  min-lifetime-ticks: 1
+  max-lifetime-ticks: 4
+
+  min-distance: 128.0
+  max-distance: 232.0
+  min-y-offset: -56
+  max-y-offset: 64
+
+  require-solid-real-block: true
+  require-not-visible: true
+  avoid-real-mask-materials: true
+  avoid-existing-masked-or-decoy: true
+
+  fake-materials:
+    - CHEST
+    - TRAPPED_CHEST
+    - BARREL
+    - ENDER_CHEST
+    - HOPPER
+    - DISPENSER
+    - DROPPER
+    - FURNACE
+    - BLAST_FURNACE
+    - SMOKER
+    - SPAWNER
+    - TRIAL_SPAWNER
+    - VAULT
+    - CRAFTER
+    - COPPER_CHEST
+    - EXPOSED_COPPER_CHEST
+    - WEATHERED_COPPER_CHEST
+    - OXIDIZED_COPPER_CHEST
+    - RAIL
+    - POWERED_RAIL
+    - DETECTOR_RAIL
+    - ACTIVATOR_RAIL
+    - REDSTONE_WIRE
+    - REPEATER
+    - COMPARATOR
+    - OBSERVER
+
 block-entities:
   enabled: true
   remask-when-leaving: true
@@ -264,6 +404,17 @@ block-entities:
     - HOPPER
     - DISPENSER
     - DROPPER
+
+    # Brightness
+    - GLOWSTONE
+    - SEA_LANTERN
+    - SHROOMLIGHT
+    - OCHRE_FROGLIGHT
+    - VERDANT_FROGLIGHT
+    - PEARLESCENT_FROGLIGHT
+    - SOUL_SAND
+    - MAGMA_BLOCK
+    - JACK_O_LANTERN
 
     # Copper Age / 26.1.2 copper chest variants
     - COPPER_CHEST
@@ -329,24 +480,54 @@ block-entities:
   # Non-tile functional blocks are not returned by Chunk#getTileEntities(false),
   # but they still appear in client chunk data and may be useful for PieChart /
   # ESP targeting. AntiPie now scans them with a strict per-scan block budget.
-  scan-non-tile-blocks: true
-  non-tile-scan-radius: 192.0
-  non-tile-vertical-radius: 32
-  non-tile-max-blocks-per-scan: 2048
 
-  # DISTANCE_ONLY avoids LOS/FOV for non-tile blocks such as rails, redstone,
-  # buttons, and workstations. They are simply revealed inside a horizontal +
-  # vertical window and masked outside it. This is much cheaper than checking
-  # line of sight and prevents vertical ESP from seeing far underground/sky
-  # infrastructure. Set PRECISE_LOS to restore the older behavior.
-  non-tile-visibility-mode: DISTANCE_ONLY
-  non-tile-reveal-horizontal-radius: 96.0
-  non-tile-reveal-vertical-radius: 16
+  # Real non-tile target detection is still available, but it is expensive.
+  # Recommended default is false when non-tile-obfuscation is enabled.
+  scan-non-tile-blocks: false
+  non-tile-scan-radius: 96.0
+  non-tile-vertical-radius: 96
 
-  # Bound how many already-masked blocks are rechecked per player scan. The old
-  # full prune could grow expensive after a player walked through many bases,
-  # because AntiPie intentionally keeps far placeholders instead of revealing them.
-  prune-max-blocks-per-scan: 256
+  # Non-tile scanning is now chunk-based and deterministic, not random. This is
+  # important for sparse targets such as rails: random point sampling almost never
+  # hits one-block-wide rail lines in a large 192x96 search area.
+  #
+  # Kept for backward compatibility. The optimized CACHED mode indexes a chunk
+  # once globally and then only iterates known target blocks for each player, so
+  # this value is no longer the main cost control.
+  non-tile-max-blocks-per-scan: 16384
+
+  # How often to advance the non-tile chunk scanner for each processed player.
+  # This is separate from normal block-entity LOS scans.
+  non-tile-scan-interval-ticks: 20
+
+  # Use ChunkSnapshot to move the expensive full-chunk material scan off the
+  # main thread. Bukkit/Paper block access still starts on the main thread,
+  # but the 50k-100k block type checks are done asynchronously.
+  non-tile-async-indexing: true
+
+  # How many nearby chunks to scan per non-tile scan. Start with 1; increase to
+  # 2 only if you need faster coverage after /antipie reload.
+  non-tile-chunks-per-scan: 1
+
+  # Also scan/index a chunk for non-tile targets immediately after its MAP_CHUNK
+  # packet is sent. This is strongest against ESP, but can spike when players load
+  # many new chunks. Recommended default is false: scheduled cached indexing will
+  # catch targets shortly after chunk load at much lower cost.
+  non-tile-scan-on-chunk-send: false
+
+  # Insurance mode: once a non-tile target is discovered, force-mask it unless
+  # the player is close enough in BOTH horizontal and vertical range. This avoids
+  # ESP users locating hidden rails/redstone/workstations from LOS-boundary
+  # appear/disappear flicker.
+  non-tile-force-mask-when-found: true
+
+  # Horizontal reveal range controls normal building visual experience. Too low
+  # makes nearby redstone/rails/workstations disappear while building.
+  non-tile-reveal-horizontal-radius: 32.0
+
+  # Vertical reveal range should stay relatively low. If too high, ESP users can
+  # see hidden underground/sky non-tile blocks from far above or below.
+  non-tile-reveal-vertical-radius: 8.0
   non-tile-mask-materials:
     # Rails / minecart infrastructure
     - RAIL
@@ -390,7 +571,16 @@ block-entities:
     - WAXED_EXPOSED_COPPER_BULB
     - WAXED_WEATHERED_COPPER_BULB
     - WAXED_OXIDIZED_COPPER_BULB
-
+    # Brightness
+    - GLOWSTONE
+    - SEA_LANTERN
+    - SHROOMLIGHT
+    - OCHRE_FROGLIGHT
+    - VERDANT_FROGLIGHT
+    - PEARLESCENT_FROGLIGHT
+    - SOUL_SAND
+    - MAGMA_BLOCK
+    - JACK_O_LANTERN
 
     # Non-tile utility/workstation blocks that can expose hidden bases or shops
     - CRAFTING_TABLE
@@ -408,7 +598,7 @@ block-entities:
 
     # Optional: static bookshelf can reveal player-made libraries/rooms, but it
     # can also create false positives in naturally generated structures.
-    # - BOOKSHELF
+    - BOOKSHELF
 
   # World-aware placeholders. Overrides are used first. If no override exists,
   # a deterministic material from the world's pool is selected by block position.

@@ -16,3 +16,5 @@ permissions:
     default: op
   antipie.bypass:
     default: false
+  antipie.playeresp.bypass:
+    default: false

@@ -22,6 +22,10 @@ public final class AntiPiePlugin extends JavaPlugin {
     private BlockEntityMaskService blockEntityMaskService;
     private EntityMaskService entityMaskService;
     private DecoyBlockService decoyBlockService;
+    private NonTileDecoyService nonTileDecoyService;
+    private FlashBlockService flashBlockService;
+    private PlayerEspConfig playerEspConfig;
+    private PlayerEspService playerEspService;
     private ProtocolMaskService protocolMaskService;
     private BukkitTask scanTask;
     private final Map<UUID, ScanState> scanStates = new HashMap<>();
@@ -31,24 +35,27 @@ public final class AntiPiePlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        saveResource("player-esp.yml", false);
         antiPieConfig = new AntiPieConfig(this);
-        worldTargetIndex = new WorldTargetIndex(this, antiPieConfig);
-        asyncVisibilityEngine = new AsyncVisibilityEngine(this, antiPieConfig.asyncWorkerThreads());
-        blockEntityMaskService = new BlockEntityMaskService(this, antiPieConfig, worldTargetIndex, asyncVisibilityEngine);
+        playerEspConfig = new PlayerEspConfig(this);
+        blockEntityMaskService = new BlockEntityMaskService(this, antiPieConfig);
         entityMaskService = new EntityMaskService(this, antiPieConfig);
         decoyBlockService = new DecoyBlockService(this, antiPieConfig);
+        nonTileDecoyService = new NonTileDecoyService(this, antiPieConfig, blockEntityMaskService, decoyBlockService);
+        flashBlockService = new FlashBlockService(this, antiPieConfig, blockEntityMaskService, decoyBlockService);
+        playerEspService = new PlayerEspService(this, playerEspConfig);
         protocolMaskService = new ProtocolMaskService(this, antiPieConfig, blockEntityMaskService, entityMaskService);
 
         Bukkit.getPluginManager().registerEvents(worldTargetIndex, this);
         Bukkit.getPluginManager().registerEvents(blockEntityMaskService, this);
         Bukkit.getPluginManager().registerEvents(entityMaskService, this);
         Bukkit.getPluginManager().registerEvents(decoyBlockService, this);
+        Bukkit.getPluginManager().registerEvents(nonTileDecoyService, this);
+        Bukkit.getPluginManager().registerEvents(flashBlockService, this);
+        Bukkit.getPluginManager().registerEvents(playerEspService, this);
 
         protocolMaskService.register();
-        Bukkit.getScheduler().runTask(this, () -> {
-            worldTargetIndex.indexLoadedChunks();
-            blockEntityMaskService.scheduleClientChunkRemaskForAll();
-        });
+        playerEspService.start();
         startScanner();
         getLogger().info("AntiPie enabled.");
     }
@@ -57,10 +64,15 @@ public final class AntiPiePlugin extends JavaPlugin {
     public void onDisable() {
         if (scanTask != null) scanTask.cancel();
         if (protocolMaskService != null) protocolMaskService.unregister();
-        if (asyncVisibilityEngine != null) asyncVisibilityEngine.close();
-        if (blockEntityMaskService != null) blockEntityMaskService.revealAll();
+        if (blockEntityMaskService != null) {
+            blockEntityMaskService.revealAll();
+            blockEntityMaskService.clearNonTileIndex();
+        }
         if (entityMaskService != null) entityMaskService.revealAll();
         if (decoyBlockService != null) decoyBlockService.revealAll();
+        if (nonTileDecoyService != null) nonTileDecoyService.revealAll();
+        if (flashBlockService != null) flashBlockService.revealAll();
+        if (playerEspService != null) playerEspService.stop();
         scanStates.clear();
         if (worldTargetIndex != null) worldTargetIndex.clear();
         VisibilityUtil.clearCache();
@@ -112,6 +124,9 @@ public final class AntiPiePlugin extends JavaPlugin {
             blockEntityMaskService.revealAllFor(player);
             entityMaskService.revealAllFor(player);
             decoyBlockService.revealAllFor(player);
+            nonTileDecoyService.revealAllFor(player);
+            flashBlockService.revealAllFor(player);
+            if (playerEspService != null) playerEspService.revealAllFor(player);
             scanStates.remove(player.getUniqueId());
             return;
         }
@@ -124,6 +139,11 @@ public final class AntiPiePlugin extends JavaPlugin {
             state.capture(player);
         }
 
+        if (nowTick - state.lastNonTileScanTick >= antiPieConfig.nonTileScanIntervalTicks()) {
+            blockEntityMaskService.scanNonTileBlocks(player);
+            state.lastNonTileScanTick = nowTick;
+        }
+
         if (nowTick - state.lastEntityScanTick >= antiPieConfig.entityScanIntervalTicks()) {
             entityMaskService.scan(player);
             state.lastEntityScanTick = nowTick;
@@ -132,6 +152,16 @@ public final class AntiPiePlugin extends JavaPlugin {
         if (nowTick - state.lastObfuscationScanTick >= antiPieConfig.obfuscationScanIntervalTicks()) {
             decoyBlockService.scan(player);
             state.lastObfuscationScanTick = nowTick;
+        }
+
+        if (nowTick - state.lastNonTileDecoyScanTick >= antiPieConfig.nonTileDecoyScanIntervalTicks()) {
+            nonTileDecoyService.scan(player);
+            state.lastNonTileDecoyScanTick = nowTick;
+        }
+
+        if (nowTick - state.lastFlashScanTick >= antiPieConfig.flashObfuscationScanIntervalTicks()) {
+            flashBlockService.scan(player);
+            state.lastFlashScanTick = nowTick;
         }
     }
 
@@ -151,6 +181,7 @@ public final class AntiPiePlugin extends JavaPlugin {
         if (args.length == 1 && args[0].equalsIgnoreCase("reload")) {
             reloadConfig();
             antiPieConfig.reload();
+            playerEspConfig.reload();
             scanStates.clear();
             VisibilityUtil.clearCache();
             if (worldTargetIndex != null) {
@@ -158,8 +189,12 @@ public final class AntiPiePlugin extends JavaPlugin {
                 worldTargetIndex.indexLoadedChunks();
             }
             blockEntityMaskService.revealAll();
+            blockEntityMaskService.clearNonTileIndex();
             entityMaskService.revealAll();
             decoyBlockService.revealAll();
+            nonTileDecoyService.revealAll();
+            flashBlockService.revealAll();
+            if (playerEspService != null) playerEspService.restart();
             protocolMaskService.register();
             startScanner();
             Bukkit.getScheduler().runTaskLater(this, () -> blockEntityMaskService.scheduleClientChunkRemaskForAll(), 5L);
@@ -173,7 +208,10 @@ public final class AntiPiePlugin extends JavaPlugin {
     private static final class ScanState {
         private long lastBlockScanTick = 0L;
         private long lastEntityScanTick = 0L;
+        private long lastNonTileScanTick = 0L;
         private long lastObfuscationScanTick = 0L;
+        private long lastNonTileDecoyScanTick = 0L;
+        private long lastFlashScanTick = 0L;
         private UUID worldId;
         private double x;
         private double y;
