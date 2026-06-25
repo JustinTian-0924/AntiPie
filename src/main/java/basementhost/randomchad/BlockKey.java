@@ -33,6 +33,9 @@ public final class BlockKey {
     }
 
     public UUID worldId() { return worldId; }
+    public int x() { return x; }
+    public int y() { return y; }
+    public int z() { return z; }
 
     @Override
     public boolean equals(Object o) {

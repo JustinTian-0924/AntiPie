@@ -36,6 +36,11 @@ public final class AntiPieConfig {
     private double rotationRescanDegrees;
     private long forceRescanIntervalTicks;
     private long protocolChunkRemaskCooldownTicks;
+    private int protocolInitialRemaskRadiusChunks;
+    private int protocolInitialRemaskChunksPerTick;
+    private int protocolChunkRemaskChunksPerTick;
+    private String protocolClientRemaskVisibilityMode;
+    private long protocolFullClientRemaskCooldownTicks;
     private boolean protocolRecheckEntityVisibilityOnTrackingPackets;
     private double closeRevealRadius;
     private double maxDistance;
@@ -55,6 +60,7 @@ public final class AntiPieConfig {
     private boolean nonTileForceMaskWhenFound;
     private double nonTileRevealHorizontalRadius;
     private double nonTileRevealVerticalRadius;
+
     private PlaceholderProfile defaultPlaceholderProfile;
     private Map<String, PlaceholderProfile> worldPlaceholderProfiles;
     private boolean nonTileDecoyEnabled;
@@ -91,6 +97,9 @@ public final class AntiPieConfig {
     private boolean obfuscationRequireNotVisible;
     private boolean obfuscationAvoidRealMaskMaterials;
     private boolean obfuscationRemoveWhenVisible;
+    private int obfuscationMaxExistingLosChecksPerScan;
+    private int obfuscationMaxNewLosChecksPerScan;
+    private boolean obfuscationCheapFovBeforeLos;
     private List<Material> obfuscationFakeMaterials;
 
 
@@ -142,8 +151,14 @@ public final class AntiPieConfig {
         maxPlayersScannedPerTick = Math.max(1, c.getInt("visibility.max-players-scanned-per-tick", 2));
         movementRescanDistance = Math.max(0.0D, c.getDouble("visibility.movement-rescan-distance", 0.75D));
         rotationRescanDegrees = Math.max(0.0D, c.getDouble("visibility.rotation-rescan-degrees", 10.0D));
-        forceRescanIntervalTicks = Math.max(1L, c.getLong("visibility.force-rescan-interval-ticks", 40L));
-        protocolChunkRemaskCooldownTicks = Math.max(0L, c.getLong("protocol.chunk-remask-cooldown-ticks", 8L));
+        forceRescanIntervalTicks = Math.max(1L, c.getLong("visibility.force-rescan-interval-ticks", 120L));
+        protocolChunkRemaskCooldownTicks = Math.max(0L, c.getLong("protocol.chunk-remask-cooldown-ticks", 12L));
+        protocolInitialRemaskRadiusChunks = c.getInt("protocol.initial-remask-radius-chunks", 8);
+        if (protocolInitialRemaskRadiusChunks >= 0) protocolInitialRemaskRadiusChunks = Math.min(24, protocolInitialRemaskRadiusChunks);
+        protocolInitialRemaskChunksPerTick = Math.max(1, c.getInt("protocol.initial-remask-chunks-per-tick", 6));
+        protocolChunkRemaskChunksPerTick = Math.max(1, c.getInt("protocol.chunk-remask-chunks-per-tick", 4));
+        protocolClientRemaskVisibilityMode = c.getString("protocol.client-remask-visibility-mode", "CLOSE_ONLY").toUpperCase(Locale.ROOT);
+        protocolFullClientRemaskCooldownTicks = Math.max(0L, c.getLong("protocol.full-client-remask-cooldown-ticks", 60L));
         protocolRecheckEntityVisibilityOnTrackingPackets = c.getBoolean("protocol.recheck-entity-visibility-on-tracking-packets", false);
         closeRevealRadius = c.getDouble("visibility.close-reveal-radius", 4.0D);
         maxDistance = c.getDouble("visibility.max-distance", 96.0D);
@@ -165,6 +180,7 @@ public final class AntiPieConfig {
         nonTileForceMaskWhenFound = c.getBoolean("block-entities.non-tile-force-mask-when-found", true);
         nonTileRevealHorizontalRadius = Math.max(0.0D, c.getDouble("block-entities.non-tile-reveal-horizontal-radius", 12.0D));
         nonTileRevealVerticalRadius = Math.max(0.0D, c.getDouble("block-entities.non-tile-reveal-vertical-radius", 8.0D));
+
 
         parsePlaceholderProfiles(c.getConfigurationSection("block-entities.placeholders"));
 
@@ -214,7 +230,7 @@ public final class AntiPieConfig {
         }
 
         obfuscationEnabled = c.getBoolean("obfuscation.enabled", false);
-        obfuscationScanIntervalTicks = Math.max(1L, c.getLong("obfuscation.scan-interval-ticks", 30L));
+        obfuscationScanIntervalTicks = Math.max(1L, c.getLong("obfuscation.scan-interval-ticks", 100L));
         obfuscationTargetDecoysPerPlayer = Math.max(0, c.getInt("obfuscation.target-decoys-per-player", 48));
         obfuscationMaxDecoysPerPlayer = Math.max(0, c.getInt("obfuscation.max-decoys-per-player", 80));
         if (obfuscationMaxDecoysPerPlayer < obfuscationTargetDecoysPerPlayer) {
@@ -235,6 +251,9 @@ public final class AntiPieConfig {
         obfuscationRequireNotVisible = c.getBoolean("obfuscation.require-not-visible", true);
         obfuscationAvoidRealMaskMaterials = c.getBoolean("obfuscation.avoid-real-mask-materials", true);
         obfuscationRemoveWhenVisible = c.getBoolean("obfuscation.remove-when-visible", true);
+        obfuscationMaxExistingLosChecksPerScan = Math.max(0, c.getInt("obfuscation.max-existing-los-checks-per-scan", 12));
+        obfuscationMaxNewLosChecksPerScan = Math.max(0, c.getInt("obfuscation.max-new-los-checks-per-scan", 8));
+        obfuscationCheapFovBeforeLos = c.getBoolean("obfuscation.cheap-fov-before-los", true);
 
         obfuscationFakeMaterials = new ArrayList<>();
         for (String name : c.getStringList("obfuscation.fake-materials")) {
@@ -272,6 +291,20 @@ public final class AntiPieConfig {
         }
         if (flashObfuscationFakeMaterials.isEmpty()) {
             flashObfuscationFakeMaterials.addAll(obfuscationFakeMaterials);
+        }
+    }
+
+    private int parseWorkerThreads(String raw) {
+        if (raw == null || raw.isBlank() || raw.equalsIgnoreCase("auto")) {
+            int processors = Runtime.getRuntime().availableProcessors();
+            return Math.max(1, Math.min(4, processors - 2));
+        }
+        try {
+            return Math.max(1, Math.min(8, Integer.parseInt(raw.trim())));
+        } catch (NumberFormatException ex) {
+            plugin.getLogger().warning("Invalid async.worker-threads value: " + raw + ", using auto.");
+            int processors = Runtime.getRuntime().availableProcessors();
+            return Math.max(1, Math.min(4, processors - 2));
         }
     }
 
@@ -441,6 +474,14 @@ public final class AntiPieConfig {
     public double rotationRescanDegrees() { return rotationRescanDegrees; }
     public long forceRescanIntervalTicks() { return forceRescanIntervalTicks; }
     public long protocolChunkRemaskCooldownTicks() { return protocolChunkRemaskCooldownTicks; }
+    public int protocolInitialRemaskRadiusChunks() { return protocolInitialRemaskRadiusChunks; }
+    public int protocolInitialRemaskChunksPerTick() { return protocolInitialRemaskChunksPerTick; }
+
+    public int protocolChunkRemaskChunksPerTick() { return protocolChunkRemaskChunksPerTick; }
+    public String protocolClientRemaskVisibilityMode() { return protocolClientRemaskVisibilityMode; }
+    public long protocolFullClientRemaskCooldownTicks() { return protocolFullClientRemaskCooldownTicks; }
+    public int pruneMaxBlocksPerScan() { return pruneMaxBlocksPerScan; }
+    public boolean asyncConservativeInitialMask() { return asyncConservativeInitialMask; }
     public boolean protocolRecheckEntityVisibilityOnTrackingPackets() { return protocolRecheckEntityVisibilityOnTrackingPackets; }
     public double closeRevealRadius() { return closeRevealRadius; }
     public double maxDistance() { return maxDistance; }
@@ -492,6 +533,9 @@ public final class AntiPieConfig {
     public boolean obfuscationRequireNotVisible() { return obfuscationRequireNotVisible; }
     public boolean obfuscationAvoidRealMaskMaterials() { return obfuscationAvoidRealMaskMaterials; }
     public boolean obfuscationRemoveWhenVisible() { return obfuscationRemoveWhenVisible; }
+    public int obfuscationMaxExistingLosChecksPerScan() { return obfuscationMaxExistingLosChecksPerScan; }
+    public int obfuscationMaxNewLosChecksPerScan() { return obfuscationMaxNewLosChecksPerScan; }
+    public boolean obfuscationCheapFovBeforeLos() { return obfuscationCheapFovBeforeLos; }
     public List<Material> obfuscationFakeMaterials() { return obfuscationFakeMaterials; }
 
 

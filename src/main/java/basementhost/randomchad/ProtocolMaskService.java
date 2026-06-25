@@ -114,6 +114,7 @@ public final class ProtocolMaskService {
                         blockEntityMaskService.scanNonTileChunk(viewer, chunkX, chunkZ);
                     }
                 });
+
             }
         };
         protocolManager.addPacketListener(mapChunkListener);

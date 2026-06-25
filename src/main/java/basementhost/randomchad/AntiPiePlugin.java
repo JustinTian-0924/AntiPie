@@ -17,6 +17,8 @@ import java.util.UUID;
 
 public final class AntiPiePlugin extends JavaPlugin {
     private AntiPieConfig antiPieConfig;
+    private WorldTargetIndex worldTargetIndex;
+    private AsyncVisibilityEngine asyncVisibilityEngine;
     private BlockEntityMaskService blockEntityMaskService;
     private EntityMaskService entityMaskService;
     private DecoyBlockService decoyBlockService;
@@ -44,6 +46,7 @@ public final class AntiPiePlugin extends JavaPlugin {
         playerEspService = new PlayerEspService(this, playerEspConfig);
         protocolMaskService = new ProtocolMaskService(this, antiPieConfig, blockEntityMaskService, entityMaskService);
 
+        Bukkit.getPluginManager().registerEvents(worldTargetIndex, this);
         Bukkit.getPluginManager().registerEvents(blockEntityMaskService, this);
         Bukkit.getPluginManager().registerEvents(entityMaskService, this);
         Bukkit.getPluginManager().registerEvents(decoyBlockService, this);
@@ -71,6 +74,7 @@ public final class AntiPiePlugin extends JavaPlugin {
         if (flashBlockService != null) flashBlockService.revealAll();
         if (playerEspService != null) playerEspService.stop();
         scanStates.clear();
+        if (worldTargetIndex != null) worldTargetIndex.clear();
         VisibilityUtil.clearCache();
         getLogger().info("AntiPie disabled.");
     }
@@ -180,6 +184,10 @@ public final class AntiPiePlugin extends JavaPlugin {
             playerEspConfig.reload();
             scanStates.clear();
             VisibilityUtil.clearCache();
+            if (worldTargetIndex != null) {
+                worldTargetIndex.clear();
+                worldTargetIndex.indexLoadedChunks();
+            }
             blockEntityMaskService.revealAll();
             blockEntityMaskService.clearNonTileIndex();
             entityMaskService.revealAll();
@@ -189,6 +197,7 @@ public final class AntiPiePlugin extends JavaPlugin {
             if (playerEspService != null) playerEspService.restart();
             protocolMaskService.register();
             startScanner();
+            Bukkit.getScheduler().runTaskLater(this, () -> blockEntityMaskService.scheduleClientChunkRemaskForAll(), 5L);
             sender.sendMessage("§aAntiPie config reloaded.");
             return true;
         }
